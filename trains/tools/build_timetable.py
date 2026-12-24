@@ -252,7 +252,17 @@ def read(key, files):
         for c in table(z, 'calendar_dates.txt'):
             s = cal.setdefault((n, c['service_id']), dict(days='0000000', start='0', end='0', add=[], cut=[]))
             s['add' if c['exception_type'] == '1' else 'cut'].append(c['date'])
+    if key == 'bart':  # this timetable and the next can overlap: the later file takes over on the day it starts
+        for n in range(1, len(files)):
+            day = starts(files[n][0])
+            for (m, _), c in cal.items():
+                if m < n:
+                    c['end'], c['add'] = min(c['end'], shift(day, -1)), [d for d in c['add'] if d < day]
     return stops, routes, trips, raw, cal
+
+
+def starts(z):
+    return min(c['start_date'] for c in table(z, 'calendar.txt'))
 
 
 # --- one system -----------------------------------------------------------------------------------------------
@@ -461,7 +471,7 @@ def zips(name, url, folder):
         return [zipfile.ZipFile(os.path.join(folder, f)) for f in sorted(os.listdir(folder)) if re.fullmatch(re.escape(name) + r'(_\w+)?\.zip', f)]
     if name == 'bart':
         links = dict.fromkeys(re.findall(r'href="([^"]*google_transit[^"]*\.zip)"', get(url).decode('utf-8', 'replace')))
-        return [zipfile.ZipFile(io.BytesIO(get(urllib.parse.urljoin(url, x)))) for x in links]
+        return sorted((zipfile.ZipFile(io.BytesIO(get(urllib.parse.urljoin(url, x)))) for x in links), key=starts)
     return [zipfile.ZipFile(io.BytesIO(get(url)))]
 
 
