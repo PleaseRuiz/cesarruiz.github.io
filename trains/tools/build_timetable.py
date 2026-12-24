@@ -1,35 +1,124 @@
-"""Turn the railroads' published timetables (GTFS zips) into trains/timetable.json.
+"""Turn the railroads' published timetables (GTFS zips) into trains/data/*.json, one file per system.
 
-    python3 -I trains/tools/build_timetable.py OUT.json bart=now.zip,next.zip caltrain=caltrain.zip smart=smart.zip
+    python3 -I trains/tools/build_timetable.py                  download every timetable, rebuild every file
+    python3 -I trains/tools/build_timetable.py --only bart,muni just these
+    python3 -I trains/tools/build_timetable.py --from DIR       use DIR/<name>.zip instead of downloading (names in SOURCES)
+    python3 -I trains/tools/build_timetable.py --out DIR        write somewhere else
 
-Standard library only. A railroad may give several files (this timetable and the next). Run it again whenever a railroad changes its timetable. Sources:
-  BART      both zip links on https://www.bart.gov/schedules/developers/gtfs
-            (google_transit.zip can hold only the next timetable, so check that a file covers today)
-  Caltrain  https://data.trilliumtransit.com/gtfs/caltrain-ca-us/caltrain-ca-us.zip
-  SMART     https://data.trilliumtransit.com/gtfs/smart-ca-us/smart-ca-us.zip
+Standard library only. A new file replaces the old one only if it passes check(): it covers today, and it does not lose a
+large share of the stations or trains the old one had. Anything else stops with the reason and leaves the old file alone.
+
+What a file holds:
+  until     last date of each source's timetable (a system can have two sources, such as two ferry companies)
+  routes    [short name, colour, long name, kind, source]  kind: metro, rail, tram, streetcar, cable, ferry, shuttle
+  stations  [name, lon, lat, id, rank, official name]      rank: 0 label from afar, 1 ordinary, 2 street stop (label close up)
+  shapes    [[lon, lat], ...]                              tracks
+  patterns  {route, shape, to, stops, ids, d, from?, on?}  stations called at, the railroad's own stop ids, metres along the track;
+                                                           from / on: where the train came from / goes on to beyond the map
+  profiles  [arrive, depart, arrive, depart, ...]          seconds after the first arrival
+  services  {id: {days: 'MTWTFSS' as 1s and 0s, start, end, add: [dates], cut: [dates]}}
+  trips     [trip id, train number, pattern, profile, first arrival (seconds after midnight), service id]
 """
-import csv, io, json, math, sys, zipfile
+import csv, datetime, io, json, math, os, re, sys, tempfile, urllib.parse, urllib.request, zipfile
 
 R = 6371008.8
+MAP = (-123.6, 36.6, -120.95, 38.95)  # long-distance trains are kept only between their stops inside this box
+TRILLIUM = 'https://data.trilliumtransit.com/gtfs/%s/%s.zip'
+BART = 'https://www.bart.gov/schedules/developers/gtfs'  # lists the zip in force and, near a change, the next one
+
+# System -> its files. Each file: name, address, route types to keep, and optionally the only routes to keep (long names).
+SOURCES = {
+    'bart': [('bart', BART, '012', None)],
+    'caltrain': [('caltrain', TRILLIUM % (('caltrain-ca-us',) * 2), '012', None)],
+    'smart': [('smart', TRILLIUM % (('smart-ca-us',) * 2), '012', None)],
+    'amtrak': [('amtrak', 'https://content.amtrak.com/content/gtfs/GTFS.zip', '2', ('Capitol Corridor', 'California Zephyr', 'Coast Starlight')),
+               ('sanjoaquins', TRILLIUM % (('sanjoaquins-ca-us',) * 2), '2', None)],
+    'muni': [('muni', 'https://muni-gtfs.apps.sfmta.com/data/muni_gtfs-current.zip', '05', None)],
+    'vta': [('vta', 'https://gtfs.vta.org/gtfs_vta.zip', '0', None)],
+    'ferry': [('gg', 'https://realtime.goldengate.org/gtfsstatic/GTFSTransitData.zip', '4', None),
+              ('weta', TRILLIUM % ('sfbayferry-ca-us', 'sfbayferry-ca-us'), '4', None)],
+}
+TOLERANCE = {'muni': 2, 'vta': 2, 'ferry': 10}  # metres a drawn track may differ from the published one (others: 4)
+# The City of San Francisco asks that anything made from its data carry this notice.
+NOTES = {'muni': 'Reproduced with permission granted by the City and County of San Francisco. The information has been provided by means of a '
+                 'nonexclusive, limited, and revocable license granted by the City and County of San Francisco. The City and County of San Francisco '
+                 'does not guarantee the accuracy, adequacy, completeness or usefulness of any information. The City and County of San Francisco '
+                 'provides this information "as is," without warranty of any kind, express or implied, including but not limited to warranties of '
+                 'merchantability or fitness for a particular purpose, and assumes no responsibility for anyone\'s use of the information.'}
+
+# --- names ----------------------------------------------------------------------------------------------------
+RENAME = {  # (system, official name) -> name on the map. Two stops with one name, close together, become one station.
+    'bart': {'San Francisco International Airport': 'SFO', 'Oakland International Airport': 'OAK Airport', '12th Street / Oakland City Center': '12th St Oakland',
+             '19th Street Oakland': '19th St Oakland', 'Berryessa / North San Jose': 'Berryessa', 'Dublin / Pleasanton': 'Dublin / Pleasanton',
+             'Pleasant Hill / Contra Costa Centre': 'Pleasant Hill', 'Warm Springs / South Fremont': 'Warm Springs', '16th Street / Mission': '16th St Mission',
+             '24th Street / Mission': '24th St Mission', 'Civic Center / UN Plaza': 'Civic Center', 'Powell Street': 'Powell St', 'Montgomery Street': 'Montgomery St'},
+    'amtrak': {'Santa Clara - Great America Amtrak Station': 'Great America', 'Santa Clara, CA - Great America': 'Great America', 'Santa Clara University': 'Santa Clara',
+               'Santa Clara Great America': 'Great America', 'Oakland Coliseum': 'Coliseum', 'Oakland Coliseum/Airport': 'Coliseum', 'Chicago Union': 'Chicago', 'Chicago Union Station': 'Chicago'},
+    'vta': {'Mckee Station': 'McKee', 'Bayshore Nasa Station': 'Bayshore/NASA', 'Saint James Station': 'St James'},
+    'ferry': {'Main Street Alameda Ferry Terminal': 'Alameda Main St', 'Alameda Seaplane Lagoon Ferry Terminal': 'Seaplane Lagoon', 'Harbor Bay Ferry Terminal': 'Harbor Bay',
+              'Oakland Ferry Terminal': 'Jack London Square', 'Alameda Bohol Circle Immigrant Park Dock': 'Bohol Circle', 'Oakland Jack London Square Water Shuttle Dock': 'Oakland Water Shuttle',
+              'Richmond Ferry Terminal': 'Richmond Ferry', 'South San Francisco Ferry Terminal': 'South SF Ferry', 'Vallejo Ferry Terminal': 'Vallejo', 'Mare Island Ferry Terminal': 'Mare Island'},
+    'muni': {'Judah/La Playa/Ocean Beach': 'Ocean Beach', 'Wawona/46th Ave /SF Zoo': 'SF Zoo', '47th Ave & Cutler Ave': 'SF Zoo', 'Balboa Park BART/Mezzanine Level': 'Balboa Park',
+             'San Jose Ave & Geneva Ave': 'Balboa Park', 'San Jose Ave & Niagra Ave': 'Balboa Park', '19th Ave & Holloway/SF State': 'SF State', '19th Ave & Winston/Stonestown': 'Stonestown',
+             '19th Ave & Winston Dr': 'Stonestown', 'UCSF / Chase Center (16th St)': 'Chase Center / UCSF', 'UCSF / Chase Center (16th Street)': 'Chase Center / UCSF',
+             'UCSF Medical Center (Mariposa)': 'UCSF Medical Center', 'Ocean Ave/CCSF Pedestrian Bridge': 'City College', 'West Portal/Sloat/St Francis Circle': 'St Francis Circle',
+             'Church St & Duboce Ave': 'Duboce & Church', 'Don Chee Way/Steuart St': 'Ferry Building', 'The Embarcadero & Ferry Building': 'Ferry Building',
+             'Jones St & Beach St': "Fisherman's Wharf", '17th St & Castro St': '17th & Castro', '17th St & Noe St': '17th & Castro', 'Duboce St/Noe St/Duboce Park': 'Duboce Park',
+             'Ulloa St & Lenox Way': 'West Portal', 'Ulloa St & West Portal Ave': 'West Portal', '4th St & King St': '4th & King', 'King St & 4th St': '4th & King',
+             'Fourth Street & Brannan Northbound': '4th & Brannan', '4th & Brannan Southbound': '4th & Brannan', 'Chinatown - Rose Pak Station': 'Chinatown (Rose Pak)',
+             'Union Square/Market St Station Northbound': 'Union Square', 'Union Square/Market St Station Southbound': 'Union Square', 'Sunset Tunnel East Portal': 'Sunset Tunnel East',
+             'Yerba Buena/Moscone Station Northbound': 'Yerba Buena / Moscone', 'Yerba Buena/Moscone Station Southbound': 'Yerba Buena / Moscone',
+             'Third Street/Gilman/Paul': '3rd & Gilman', 'Third Street/Hudson/Innes': '3rd & Hudson', 'Third Street/Kirkwood/La Salle': '3rd & Kirkwood',
+             'Third Street/Oakdale/Palou': '3rd & Oakdale', 'Third Street/Revere/Shafter': '3rd & Revere', 'San Jose Ave/Glen Park Station': 'Glen Park',
+             'Orizaba Ave & Broad St': 'Broad & Orizaba', 'Broad St & Orizaba Ave': 'Broad & Orizaba', 'Duboce Ave & Church St': 'Duboce & Church', 'Right Of Way/18th St': 'Church & 18th', 'Hyde St & Jackson St': 'Jackson & Hyde'},
+}
+LINES = {('muni', k): v for k, v in dict(J='J Church', K='K Ingleside', L='L Taraval', M='M Ocean View', N='N Judah', T='T Third Street', F='F Market & Wharves', CA='California cable car',
+                                         PH='Powell–Hyde cable car', PM='Powell–Mason cable car').items()}
+AFAR = {  # stations labelled when the whole Bay is in view
+    'bart': 'Richmond|12th St Oakland|Walnut Creek|Antioch|Dublin / Pleasanton|Fremont|Berryessa|SFO|Embarcadero|Daly City', 'caltrain': 'San Francisco|Palo Alto|San Jose Diridon|Gilroy|San Mateo|Redwood City',
+    'smart': 'Larkspur|Petaluma Downtown|Santa Rosa Downtown|Windsor', 'amtrak': 'Sacramento|Davis|Martinez|Stockton|Auburn|Salinas',
+    'muni': '', 'vta': 'Mountain View|Alum Rock|Santa Teresa|Winchester', 'ferry': 'Vallejo|Sausalito|Larkspur|SF Ferry Building',
+}
+STREET = {'muni': r'^(?!(Embarcadero|Montgomery|Powell|Civic Center|Van Ness|Church|Castro|Forest Hill|West Portal|Union Square|Yerba Buena.*|Chinatown.*|4th & King|Balboa Park|'
+                  r"SF Zoo|SF State|Stonestown|Ocean Beach|Chase Center.*|Fisherman's Wharf|Ferry Building|Cable Car Museum|City College|Glen Park)$)"}
 
 
-def rows(zips, name):
-    out = []
-    for n, z in enumerate(zips):
-        if name not in z.namelist():
-            continue
-        for r in csv.DictReader(io.TextIOWrapper(z.open(name), 'utf-8-sig'), skipinitialspace=True):
-            if r.get('shape_id'):
-                r['shape_id'] += f'/{n}'  # the same name can mean a different track in the next file
-            out.append(r)
-    return out
+def tidy(key, name):
+    """The railroad's name for a stop, as a passenger would say it."""
+    n = re.sub(r'\s+', ' ', name).strip()
+    if n in RENAME.get(key, {}):
+        return RENAME[key][n]
+    if key == 'muni':
+        if 'Cable Car Museum' in n or n in ('Washington St & Mason St', 'Mason St & Jackson St'):
+            return 'Cable Car Museum'
+        n = re.sub(r'^Metro | Station( ?/?(Downtown|Downtn|Outbound|Outbd))?$', '', n)
+        n = re.sub(r'^Right Of Way/', '', n).replace('Third Street', '3rd').replace('The Embarcadero', 'Embarcadero')
+        if '&' in n:
+            n = re.sub(r'(/| / ).*$', '', n)
+            n = re.sub(r' (St|Street|Blvd)\b', '', n)
+        return n
+    if key == 'ferry':
+        n = re.sub(r' Ferry (Landing|Terminal)$|-No Service.*$', '', n)
+        return 'SF Ferry Building' if re.match(r'San Francisco(-Gate| Ferry Building)', n) else n
+    if key == 'amtrak':
+        n = re.sub(r', CA\b', '', n)
+        n = re.sub(r' (Amtrak|Station|Amtrak Station)$', '', re.sub(r' Amtrak Station$', '', n))
+        n = re.sub(r'^Stockton (Robert|San).*', lambda m: 'Stockton Cabral' if m[1] == 'Robert' else 'Stockton', re.sub(r'^Oakland - Jack London.*', 'Oakland', re.sub(r'^Sacramento.*', 'Sacramento', n)))
+        return RENAME['amtrak'].get(n, n)
+    return n.replace(' Caltrain Station', '').replace(' Station', '').replace('SMART ', '').replace(' SMART', '')
 
 
-def secs(t):
-    h, m, s = t.strip().split(':')
-    return int(h) * 3600 + int(m) * 60 + int(s)
+def kind(key, r):
+    if key == 'bart':
+        return 'shuttle' if r['route_type'] == '0' or 'Grey' in r['route_short_name'] else 'metro'
+    if key == 'muni':
+        return {'5': 'cable'}.get(r['route_type'], 'streetcar' if r['route_short_name'] == 'F' else 'tram')
+    if key == 'vta':
+        return 'streetcar' if 'Trolley' in r['route_long_name'] + r['route_short_name'] else 'tram'
+    return 'ferry' if key == 'ferry' else 'rail'
 
 
+# --- geometry -------------------------------------------------------------------------------------------------
 def hav(a, b):
     """Same formula as the page uses, so distances along the track agree."""
     p, q = math.radians(a[1]), math.radians(b[1])
@@ -50,7 +139,7 @@ def seg(p, a, b):
     return math.hypot(px - t * bx, py - t * by), t
 
 
-def simplify(pts, tol=6):
+def simplify(pts, tol):
     keep, stack = {0, len(pts) - 1}, [(0, len(pts) - 1)]
     while stack:
         i, j = stack.pop()
@@ -107,103 +196,307 @@ def cut(line, a, b):
     return [p for _, p in sorted(out, key=lambda v: v[0])]
 
 
-def agency(key, paths):
-    z = [zipfile.ZipFile(p) for p in paths.split(',')]
-    routes = {r['route_id']: r for r in rows(z, 'routes.txt') if r['route_type'] in ('0', '1', '2')}
-    stops = {s['stop_id']: s for s in rows(z, 'stops.txt')}
-    trips = [t for t in rows(z, 'trips.txt') if t['route_id'] in routes]
-    want, times = {t['trip_id'] for t in trips}, {}
-    for r in rows(z, 'stop_times.txt'):
-        if r['trip_id'] in want and r['arrival_time'].strip():
-            times.setdefault(r['trip_id'], []).append((int(r['stop_sequence']), r['stop_id'], secs(r['arrival_time']), secs(r['departure_time'])))
-    raw = {}
-    for r in rows(z, 'shapes.txt'):
-        raw.setdefault(r['shape_id'], []).append((int(r['shape_pt_sequence']), float(r['shape_pt_lon']), float(r['shape_pt_lat'])))
-    out = dict(key=key, routes=[], stations=[], shapes=[], patterns=[], profiles=[], services={}, trips=[])
-    ri, si, st, pi, fi, worst = {}, {}, {}, {}, {}, 0
-    pieces, patched = {}, 0
+# --- reading the zips -----------------------------------------------------------------------------------------
+def table(z, name):
+    if name not in z.namelist():
+        return []
+    rd = csv.reader(io.TextIOWrapper(z.open(name), 'utf-8-sig'), skipinitialspace=True)
+    head = [h.strip() for h in next(rd)]
+    return (dict(zip(head, r)) for r in rd if r)
 
-    def station(sid):
-        s = stops[sid]
-        p = stops.get(s.get('parent_station') or '', s)
-        if p['stop_id'] not in st:
-            st[p['stop_id']] = len(out['stations'])
-            name = p['stop_name'].replace(' Caltrain Station', '').replace(' Station', '').replace('SMART ', '').replace(' SMART', '')
-            out['stations'].append([name, round(float(p['stop_lon']), 5), round(float(p['stop_lat']), 5), p['stop_id']])
-        return st[p['stop_id']]
+
+def secs(t):
+    h, m, s = t.strip().split(':')
+    return int(h) * 3600 + int(m) * 60 + int(s)
+
+
+def shift(ymd, n):
+    return (datetime.date(int(ymd[:4]), int(ymd[4:6]), int(ymd[6:])) + datetime.timedelta(days=n)).strftime('%Y%m%d')
+
+
+def behind(zone):
+    """Seconds to add to this railroad's clock to get California's. Both sides change to summer time on the same dates."""
+    return {'America/Los_Angeles': 0, 'US/Pacific': 0, 'America/New_York': -10800, 'America/Chicago': -7200}[zone]
+
+
+def read(key, files):
+    """All trips of a system from all its zips, with every id made unique to its own zip."""
+    stops, routes, trips, raw, cal = {}, {}, [], {}, {}
+    for n, (z, types, only) in enumerate(files):
+        zone = behind(next(iter(table(z, 'agency.txt')))['agency_timezone'].strip())
+        rt = {r['route_id']: r for r in table(z, 'routes.txt') if r['route_type'] in types and (not only or r['route_long_name'] in only)}
+        for r in rt.values():
+            routes[(key == 'bart' or n, r['route_id'])] = r
+        for s in table(z, 'stops.txt'):
+            stops.setdefault((n, s['stop_id']), s)
+        mine = {}
+        for t in table(z, 'trips.txt'):
+            if t['route_id'] in rt and t.get('trip_headsign') != 'Not in Service':
+                mine[t['trip_id']] = dict(id=t['trip_id'], no=t.get('trip_short_name') or '', route=(key == 'bart' or n, t['route_id']), head=t.get('trip_headsign') or '',
+                                          shape=(n, t['shape_id']) if t.get('shape_id') else None, svc=(n, t['service_id']), file=n, source=0 if key == 'bart' else n, times=[])
+        rd = csv.reader(io.TextIOWrapper(z.open('stop_times.txt'), 'utf-8-sig'), skipinitialspace=True)
+        head = [h.strip() for h in next(rd)]
+        ti, ai, di, si, qi = (head.index(h) for h in ('trip_id', 'arrival_time', 'departure_time', 'stop_id', 'stop_sequence'))
+        for r in rd:
+            t = mine.get(r[ti]) if r else None
+            if t and (r[ai].strip() or r[di].strip()):
+                t['times'].append((int(r[qi]), (n, r[si]), secs(r[ai].strip() or r[di]) + zone, secs(r[di].strip() or r[ai]) + zone))
+        trips += mine.values()
+        want = {t['shape'] for t in mine.values()}
+        for r in table(z, 'shapes.txt'):
+            if (n, r['shape_id']) in want:
+                raw.setdefault((n, r['shape_id']), []).append((int(r['shape_pt_sequence']), float(r['shape_pt_lon']), float(r['shape_pt_lat'])))
+        days = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')
+        for c in table(z, 'calendar.txt'):
+            cal[(n, c['service_id'])] = dict(days=''.join(c[d] for d in days), start=c['start_date'], end=c['end_date'], add=[], cut=[])
+        for c in table(z, 'calendar_dates.txt'):
+            s = cal.setdefault((n, c['service_id']), dict(days='0000000', start='0', end='0', add=[], cut=[]))
+            s['add' if c['exception_type'] == '1' else 'cut'].append(c['date'])
+    return stops, routes, trips, raw, cal
+
+
+# --- one system -----------------------------------------------------------------------------------------------
+def system(key, files):
+    stops, routes, trips, raw, cal = read(key, files)
+    tol = TOLERANCE.get(key, 4)
+    out = dict(key=key, until=[], routes=[], stations=[], shapes=[], patterns=[], profiles=[], services={}, trips=[])
+    if key in NOTES:
+        out['note'] = NOTES[key]
+    ri, si, st, pi, fi, sv, group, worst, pieces, patched = {}, {}, {}, {}, {}, {}, [], (0, ''), {}, 0
+    hidden = {i for i, s in stops.items() if 'NOT A PUBLIC STOP' in s['stop_name']}
 
     def pos(i):
         return [float(stops[i]['stop_lon']), float(stops[i]['stop_lat'])]
+
+    def parent(i):
+        p = (i[0], stops[i].get('parent_station'))
+        return p if p[1] and p in stops else i
+
+    def called(i):
+        return tidy(key, stops[parent(i)]['stop_name'])
+
+    def station(i):
+        """The map's station for a stop: its parent, or the nearby station that already has the same name."""
+        i = parent(i)
+        if i not in st:
+            name = called(i)
+            for k, g in enumerate(group):
+                if g[0] == name and hav(pos(i), g[1][0]) < 450:
+                    st[i] = k
+                    g[1].append(pos(i))
+                    break
+            else:
+                st[i] = len(group)
+                group.append((name, [pos(i)], i[1], re.sub(r'\s+', ' ', stops[i]['stop_name']).strip()))
+        return st[i]
 
     def patch(ids):
         """No usable track in the feed: join the pieces other trips use between the same stations (straight if none does)."""
         line = [pos(ids[0])]
         for a, b in zip(ids, ids[1:]):
-            a, b = station(a), station(b)
-            line += pieces.get((a, b)) or (pieces.get((b, a)) or [])[::-1] or [out['stations'][b][1:3]]
+            line += pieces.get((station(a), station(b))) or (pieces.get((station(b), station(a))) or [])[::-1] or [pos(b)]
         return line
 
-    trips = [t for t in trips if len(times.get(t['trip_id'], [])) > 1]
-    # Two passes: trips whose own track fits their stops come first, so the rest can borrow from them.
-    good = {}
-    for t in trips:
-        ids = tuple(x[1] for x in sorted(times[t['trip_id']]))
-        k = (t['shape_id'], ids)
-        if k not in good:
-            good[k] = t['shape_id'] in raw and all(min(math.hypot(*flat(p[1:], pos(i))) for p in raw[t['shape_id']]) < 600 for i in ids)
-        t['fits'] = good[k]
-    trips.sort(key=lambda t: not t['fits'])
-
+    ready = []
     for t in trips:
         tt = []
-        for x in sorted(times[t['trip_id']]):
+        for x in sorted(t['times']):
+            if x[1] in hidden:
+                continue
             if tt and station(tt[-1][1]) == station(x[1]):
                 tt[-1] = tt[-1][:3] + (x[3],)  # listed twice while the train reverses: one stop
             else:
                 tt.append(x)
         if len(tt) < 2:
             continue
-        r = routes[t['route_id']]
-        if r['route_id'] not in ri:
-            ri[r['route_id']] = len(out['routes'])
-            out['routes'].append([r['route_short_name'] or r['route_long_name'], '#' + r['route_color'].lower()])
+        t['first'], t['last'] = called(tt[0][1]), called(tt[-1][1])
+        if key == 'amtrak':  # keep the longest run of stops on the map
+            runs, cur = [], []
+            for x in tt:
+                if MAP[0] <= pos(x[1])[0] <= MAP[2] and MAP[1] <= pos(x[1])[1] <= MAP[3]:
+                    cur.append(x)
+                else:
+                    runs.append(cur)
+                    cur = []
+            keep = max(runs + [cur], key=len)
+            if len(keep) < 2:
+                continue
+            t['cutstart'], t['cutend'] = keep[0] is not tt[0], keep[-1] is not tt[-1]
+            tt = keep
+        t['tt'] = tt
+        ready.append(t)
+    # Two passes: trips whose own track fits their stops come first, so the rest can borrow from them.
+    good, rough = {}, {}
+    for t in ready:
+        ids = tuple(x[1] for x in t['tt'])
+        k = (t['shape'], ids)
+        if k not in good:
+            if t['shape'] in raw and t['shape'] not in rough:
+                rough[t['shape']] = simplify([p[1:] for p in sorted(raw[t['shape']])], 30)
+            q = rough.get(t['shape'], [])
+            good[k] = len(q) > 1 and all(min(seg(pos(i), a, b)[0] for a, b in zip(q, q[1:])) < 600 for i in ids)
+        t['fits'] = good[k]
+    ready.sort(key=lambda t: not t['fits'])
+    seen, drawn, ends = set(), {}, {}
+    for t in ready:
+        tt, r = t['tt'], routes[t['route']]
+        if t['route'] not in ri:
+            ri[t['route']] = len(out['routes'])
+            short = r['route_short_name'] or r['route_long_name']
+            out['routes'].append([short, '#' + (r['route_color'].strip() or '5b6b73').lower(), LINES.get((key, short)) or re.sub(r'\s+', ' ', r['route_long_name'] or short).strip(), kind(key, r), t['source']])
         ids = tuple(x[1] for x in tt)
-        sk = t['shape_id'] if t['fits'] else ids
+        cutstart, cutend = t.get('cutstart', False), t.get('cutend', False)
+        sk = (t['shape'], ids[0], ids[-1]) if t['fits'] else ids
         if sk not in si:
-            si[sk] = len(out['shapes'])
             patched += not t['fits']
-            pts = simplify([p[1:] for p in sorted(raw[sk])]) if t['fits'] else patch(ids)
-            out['shapes'].append([[round(x, 5), round(y, 5)] for x, y in pts])
-        pk = (t['route_id'], sk, ids, t['trip_headsign'])
+            pts = simplify([p[1:] for p in sorted(raw[t['shape']])] if t['fits'] else patch(ids), tol)
+            if t['fits']:  # published tracks can run on for miles past the ends of a trip
+                d, _ = place([pos(i) for i in ids], pts)
+                end = sum(hav(a, b) for a, b in zip(pts, pts[1:]))
+                if d[0] > 500 or end - d[-1] > 500:
+                    pts = cut(pts, max(0, d[0] - 150), min(end, d[-1] + 150))
+            if key == 'ferry':  # and stop short of some docks
+                pts = [pos(ids[0]), *pts, pos(ids[-1])]
+            pts = [[round(x, 5), round(y, 5)] for x, y in pts]
+            pts = [p for k, p in enumerate(pts) if not k or p != pts[k - 1]]
+            same = drawn.setdefault(json.dumps(pts), len(out['shapes']))
+            if same == len(out['shapes']):
+                out['shapes'].append(pts)
+            si[sk] = same
+        to = t['last']
+        if t['first'] == t['last']:  # a round trip: name the places it visits
+            to = ' and '.join(dict.fromkeys(called(i) for i in ids[1:-1])) or to
+        pk = (t['route'], sk, ids, to)
         if pk not in pi:
             line = out['shapes'][si[sk]]
             d, w = place([pos(i) for i in ids], line)
             if t['fits']:
                 for i in range(len(ids) - 1):
                     pieces.setdefault((station(ids[i]), station(ids[i + 1])), cut(line, d[i], d[i + 1]))
-            worst = max(worst, w)
+            worst = max(worst, (w, r['route_short_name'] or r['route_long_name']))
             pi[pk] = len(out['patterns'])
-            out['patterns'].append(dict(route=ri[r['route_id']], shape=si[sk], to=t['trip_headsign'], stops=[station(i) for i in ids], ids=ids, d=d))
+            p = dict(route=ri[t['route']], shape=si[sk], to=to, stops=[station(i) for i in ids], ids=[i[1] for i in ids], d=d)
+            if cutstart:
+                p['from'] = t['first']
+            if cutend:
+                p['on'] = t['last']
+            out['patterns'].append(p)
         base = tt[0][2]
         prof = tuple(v - base for x in tt for v in x[2:])
         if prof not in fi:
             fi[prof] = len(out['profiles'])
             out['profiles'].append(prof)
-        out['trips'].append([t['trip_id'], t.get('trip_short_name') or '', pi[pk], fi[prof], base, t['service_id']])
-    used = {t[5] for t in out['trips']}
-    days = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')
-    for c in rows(z, 'calendar.txt'):
-        if c['service_id'] in used:
-            out['services'][c['service_id']] = dict(days=''.join(c[d] for d in days), start=c['start_date'], end=c['end_date'], add=[], cut=[])
-    for c in rows(z, 'calendar_dates.txt'):
-        if c['service_id'] in used:
-            s = out['services'].setdefault(c['service_id'], dict(days='0000000', start='0', end='0', add=[], cut=[]))
-            s['add' if c['exception_type'] == '1' else 'cut'].append(c['date'])
-    print(f"{key}: {len(out['trips'])} trips, {len(out['patterns'])} patterns, {len(out['stations'])} stations, "
-          f"{patched} tracks pieced together, farthest stop from its track {worst:.0f} m, timetable runs {min(s['start'] for s in out['services'].values())} to {max(s['end'] for s in out['services'].values())}")
+        late = base // 86400 if base < 0 or base >= 108000 else 0  # a train from Chicago gets here two days after it set out: count from the day it arrives
+        base -= late * 86400
+        svc = t['svc'] + (late,)
+        if svc not in sv:
+            sv[svc] = str(len(sv))
+            c = cal[t['svc']]
+            days = c['days'][-late % 7:] + c['days'][:-late % 7] if late else c['days']
+            out['services'][sv[svc]] = dict(days=days, start=shift(c['start'], late) if c['start'] != '0' else '0', end=shift(c['end'], late) if c['end'] != '0' else '0',
+                                            add=sorted(shift(x, late) for x in c['add']), cut=sorted(shift(x, late) for x in c['cut']))
+        if (t['file'], t['id']) in seen:
+            raise ValueError('trip listed twice: ' + t['id'])
+        seen.add((t['file'], t['id']))
+        c = out['services'][sv[svc]]
+        ends[t['source']] = max(ends.get(t['source'], '0'), c['end'], *c['add'])
+        out['trips'].append([t['id'], t['no'], pi[pk], fi[prof], base, sv[svc]])
+    out['until'] = [ends.get(n, '0') for n in range(max(ends) + 1)]
+    street, afar = re.compile(STREET.get(key, r'^$')), re.compile('^(' + AFAR[key] + ')$')
+    for name, where, sid, official in group:
+        rank = 0 if afar.match(name) and AFAR[key] else 2 if street.match(name) else 1
+        lon, lat = (sum(p[k] for p in where) / len(where) for k in (0, 1))
+        out['stations'].append([name, round(lon, 5), round(lat, 5), sid, rank] + ([official] if official != name else []))
+    used = {k for p in out['patterns'] for k in p['stops']}
+    if len(used) != len(out['stations']):  # stops only seen outside the map: renumber without them
+        keep = sorted(used)
+        new = {old: i for i, old in enumerate(keep)}
+        out['stations'] = [out['stations'][i] for i in keep]
+        for p in out['patterns']:
+            p['stops'] = [new[i] for i in p['stops']]
+    out['stats'] = dict(patched=patched, worst=round(worst[0]), worst_on=worst[1])
     return out
 
 
+# --- checks and downloads -------------------------------------------------------------------------------------
+def on(s, ymd):
+    dow = datetime.date(int(ymd[:4]), int(ymd[4:6]), int(ymd[6:])).weekday()
+    return ymd not in s['cut'] and (ymd in s['add'] or (s['days'][dow] == '1' and s['start'] <= ymd <= s['end']))
+
+
+def busiest(d, today):
+    """Trains on the busiest of the next seven days."""
+    return max(sum(1 for t in d['trips'] if on(d['services'][t[5]], shift(today, n))) for n in range(7))
+
+
+def check(new, old, today):
+    """Reasons not to use a new file. An empty list means it is fine."""
+    bad = []
+    for p in new['patterns']:
+        if any(b <= a for a, b in zip(p['d'], p['d'][1:])) or len(p['d']) != len(p['stops']):
+            bad.append(f"stops out of order on the way to {p['to']}")
+    if new['stats']['worst'] > 700:
+        bad.append(f"a stop is {new['stats']['worst']} m from its track ({new['stats']['worst_on']})")
+    n = busiest(new, today)
+    if not n:
+        bad.append('no trains in the next seven days: the file does not cover today')
+    if old and not bad:
+        was = busiest(old, today)
+        if was and n < was * .5:
+            bad.append(f'{n} trains on the busiest coming day, the present file has {was}')
+        if len(new['stations']) < len(old['stations']) * .85:
+            bad.append(f"{len(new['stations'])} stations, the present file has {len(old['stations'])}")
+    return bad
+
+
+def get(url):
+    q = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (compatible; timetable-builder/2)'})
+    with urllib.request.urlopen(q, timeout=120) as r:
+        return r.read()
+
+
+def zips(name, url, folder):
+    """The zip files for one source: from a folder, or downloaded. BART's page can list two (this timetable and the next)."""
+    if folder:
+        return [zipfile.ZipFile(os.path.join(folder, f)) for f in sorted(os.listdir(folder)) if re.fullmatch(re.escape(name) + r'(_\w+)?\.zip', f)]
+    if name == 'bart':
+        links = dict.fromkeys(re.findall(r'href="([^"]*google_transit[^"]*\.zip)"', get(url).decode('utf-8', 'replace')))
+        return [zipfile.ZipFile(io.BytesIO(get(urllib.parse.urljoin(url, x)))) for x in links]
+    return [zipfile.ZipFile(io.BytesIO(get(url)))]
+
+
+def main(argv):
+    opt = {'--from': None, '--out': os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data'), '--only': ','.join(SOURCES), '--today': None}
+    while argv:
+        if argv[0] not in opt or len(argv) < 2:
+            sys.exit(__doc__)
+        opt[argv[0]] = argv[1]
+        argv = argv[2:]
+    today = opt['--today'] or datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-8))).strftime('%Y%m%d')
+    os.makedirs(opt['--out'], exist_ok=True)
+    failed = 0
+    for key in opt['--only'].split(','):
+        path = os.path.join(opt['--out'], key + '.json')
+        try:
+            files = [(z, types, only) for name, url, types, only in SOURCES[key] for z in zips(name, url, opt['--from'])]
+            new = system(key, files)
+            old = json.load(open(path)) if os.path.exists(path) else None
+            bad = check(new, old, today)
+        except Exception as e:  # one railroad's trouble must not stop the others
+            bad, new = [f'{type(e).__name__}: {e}'], None
+        if bad:
+            failed += 1
+            print(f"{key}: NOT updated. " + '; '.join(bad[:4]))
+            continue
+        s = new.pop('stats')
+        text = json.dumps(new, separators=(',', ':'), ensure_ascii=False)
+        with open(path + '.part', 'w') as f:
+            f.write(text)
+        os.replace(path + '.part', path)
+        print(f"{key}: {len(new['trips'])} trips ({busiest(new, today)} on the busiest coming day), {len(new['patterns'])} patterns, {len(new['stations'])} stations, "
+              f"{s['patched']} tracks pieced together, farthest stop from its track {s['worst']} m, runs to {', '.join(new['until'])}, {len(text) // 1000} KB")
+    return failed
+
+
 if __name__ == '__main__':
-    data = [agency(*a.split('=', 1)) for a in sys.argv[2:]]
-    json.dump(data, open(sys.argv[1], 'w'), separators=(',', ':'), ensure_ascii=False)
+    sys.exit(1 if main(sys.argv[1:]) else 0)
