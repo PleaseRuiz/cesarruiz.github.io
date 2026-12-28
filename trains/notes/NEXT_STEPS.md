@@ -7,7 +7,7 @@ Working notes for whoever picks this up. Delete this `notes` folder before the b
 **Finished and tested for version 2, not used by the page yet:** `data/*.json`, `lib/` (time, geo, engine, look, sun, clock, bundles, live, alerts,
 planner, search, day), `map/packs.js`, `map/trains.js` and `map/models.js` (3D trains), `map/ride.js` (camera that rides along), `scenery/` relief, night
 and dem, `settings.js`, `sw.js`, `manifest.webmanifest`, `icons/`, `vendor/fonts/`, `tools/{build_timetable,build_relief,pack}.py`,
-`tools/relay-worker.js`, the tests in `test/`, the two GitHub workflows, `credits.md` here.
+`relay/worker.js`, the tests in `test/`, the two GitHub workflows, `credits.md` here.
 
 **Being built (whatever is committed is finished; the rest starts again from its brief in `builders.js`):** detail, landmarks, scene.
 
@@ -85,7 +85,7 @@ A **run** is one train on one day: `{ sys, trip:[id,number,pattern,profile,base,
 | Bundles | `lib/bundles.js`, `test/bundles.test.js` | lines drawn side by side where they share a track |
 | Trains | `map/trains.js`, `map/models.js` | the moving vehicles (custom WebGL layer) |
 | Landmarks | `map/landmarks.js` | Golden Gate Bridge, Bay Bridge and others as low-poly models (custom WebGL layer) |
-| Live | `lib/live.js`, `lib/alerts.js`, `tools/relay-worker.js`, `test/live.test.js`, `test/fixtures/` | live reports and service alerts |
+| Live | `lib/live.js`, `lib/alerts.js`, `relay/worker.js`, `test/live.test.js`, `test/fixtures/` | live reports and service alerts |
 | Planner | `lib/planner.js`, `lib/search.js`, `test/planner.test.js`, `test/search.test.js` | trips from A to B, station search |
 | Scene | `map/scene.js`, `map/network.js` | the map itself: terrain, scenery, tracks, stations, labels, day and night |
 | Page | `index.html`, `style.css`, `app.js`, `ui/*.js` | panels, cards, timeline, everything joined up |

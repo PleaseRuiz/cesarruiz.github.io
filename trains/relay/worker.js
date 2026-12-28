@@ -5,14 +5,7 @@
 // However many visitors there are, the railroads' servers see one: a single Durable Object ("Gate") does all the asking and remembers when
 // it last did. Cloudflare's shared cache would not do; it is separate in every city and does nothing on a workers.dev address. 511.org gives
 // one key 60 requests an hour. The key is a secret named KEY_511: it is never sent on, logged, or part of an error.
-//
-// To put it online: a folder with this file and a wrangler.toml holding
-//   name = "trains"
-//   main = "relay-worker.js"
-//   compatibility_date = "2026-12-01"
-//   durable_objects.bindings = [{ name = "GATE", class_name = "Gate" }]
-//   migrations = [{ tag = "v1", new_sqlite_classes = ["Gate"] }]
-// then: npx wrangler deploy, and: npx wrangler secret put KEY_511
+// How to put it online: ../README.md
 const FEEDS = { // every: seconds between two requests; url: where, or nothing when there is no key; keep: what to pass on
   '/bart': { every: 15, url: () => 'https://api.bart.gov/gtfsrt/tripupdate.aspx', keep: b => b },
   '/rest': { every: 65, url: env => env.KEY_511 && 'https://api.511.org/transit/vehiclepositions?agency=RG&api_key=' + env.KEY_511, keep: b => sift(b) },

@@ -8,7 +8,7 @@ import { at as along, shift, nearest, RAD } from '../lib/geo.js';
 import { serviceDay, dayOf } from '../lib/time.js';
 import { bartBoard, parse, tripFeed, amtraker, vehicles, liveFeeds } from '../lib/live.js';
 import { bartAlerts, clean, serviceAlerts, stationsIn } from '../lib/alerts.js';
-import relay, { Gate, sift } from '../tools/relay-worker.js';
+import relay, { Gate, sift } from '../relay/worker.js';
 
 const file = f => readFileSync(new URL(f, import.meta.url)), json = f => JSON.parse(file(f));
 const load = key => system(SYSTEMS.find(s => s.key === key), json(`../data/${key}.json`));

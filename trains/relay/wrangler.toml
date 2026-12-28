@@ -1,0 +1,12 @@
+# Settings of the relay on Cloudflare. How to put it online: ../README.md
+name = "bay-trains"
+main = "worker.js"
+compatibility_date = "2026-08-01"
+
+[[durable_objects.bindings]]
+name = "GATE"
+class_name = "Gate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Gate"]

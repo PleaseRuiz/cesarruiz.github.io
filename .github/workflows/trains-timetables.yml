@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  pages: write
 concurrency: trains-timetables
 jobs:
   refresh:
@@ -20,6 +21,7 @@ jobs:
         continue-on-error: true
       - run: node --test trains/test/*.test.js
       - name: Save what changed
+        id: save
         run: |
           git add trains/data
           git diff --cached --quiet && exit 0
@@ -27,6 +29,12 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'Refresh the train timetables'
           git push
+          echo 'saved=yes' >> "$GITHUB_OUTPUT"
+      - name: Publish it (GitHub Pages does not notice a push made by a workflow)
+        if: steps.save.outputs.saved == 'yes'
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Report a railroad that could not be refreshed
         if: steps.build.outcome == 'failure'
         run: echo 'At least one timetable was not updated. See the build step above.' && exit 1
