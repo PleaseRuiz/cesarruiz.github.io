@@ -1,7 +1,7 @@
 // Lines that share a corridor, drawn side by side. Works out, for every point of every line, how far to one side it is drawn,
 // and gives the same answer for the trains, so that a train always rides on its own line.
 import { SYSTEMS, ORDER, line } from './look.js';
-import { at, RAD, M } from './geo.js';
+import { at, nearest, RAD, M } from './geo.js';
 
 /** Pixels between two lines side by side, by zoom. */
 export const GAP = [[7, 1.8], [10, 3.2], [13, 6], [16, 10]];
@@ -13,17 +13,19 @@ export function gapAt(zoom) {
 
 // Which systems share corridors with one another, and what counts as sharing, in metres. Tracks go together when they come within `near`, for as long
 // as they stay within `far`; gaps shorter than `bridge` are closed and stretches shorter than `least` ignored. A change of place takes `taper`.
+// slim: light rail is drawn thinner, and closer together, than the railroads.
 const GROUPS = [
   { keys: ['bart', 'caltrain', 'smart', 'amtrak'], step: 100, near: 150, far: 300, bridge: 500, least: 500, taper: 600 },
-  { keys: ['muni'], step: 25, near: 35, far: 60, bridge: 300, least: 350, taper: 220 },
-  { keys: ['vta'], step: 50, near: 35, far: 60, bridge: 500, least: 500, taper: 300 },
+  { keys: ['muni'], slim: .6, step: 25, near: 35, far: 60, bridge: 300, least: 350, taper: 220 },
+  { keys: ['vta'], slim: .6, step: 50, near: 35, far: 60, bridge: 500, least: 500, taper: 300 },
   { keys: ['ferry'] },
 ];
 const APART = 40; // metres: tracks further apart than this really are side by side, so they keep the order they have on the ground
 
 /** Where lines share a corridor, give each its own place side by side. */
 export function bundles(systems) {
-  const parts = GROUPS.map(g => solve(g, g.keys.map(k => systems.find(s => s.key === k)).filter(Boolean)));
+  const parts = [];
+  for (const g of GROUPS) parts.push(solve(g, g.keys.map(k => systems.find(s => s.key === k)).filter(Boolean), g.slim && parts[0]));
   const rank = SYSTEMS.map(s => s.key), lines = parts.flatMap(p => p.lines).sort((a, b) => rank.indexOf(a.sys.key) - rank.indexOf(b.sys.key));
   const kept = new WeakMap(); // pattern -> its places
   return {
@@ -94,9 +96,9 @@ function sample(track, from, to, step) {
 
 // --- one group of systems ------------------------------------------------------------------------------------------------
 const solved = []; // the latest answer for each group, so that adding a system later does not work out the others again
-function solve(group, systems) {
+function solve(group, systems, rail) {
   const g = GROUPS.indexOf(group), had = solved[g];
-  if (had && had.systems.length === systems.length && systems.every((s, i) => s === had.systems[i])) return had;
+  if (had && had.rail === rail && had.systems.length === systems.length && systems.every((s, i) => s === had.systems[i])) return had;
   const lines = systems.flatMap(drawn), legs = [];
   for (const l of lines) {
     l.group = group; l.legs = []; l.kept = new Map(); // track -> its places
@@ -104,12 +106,12 @@ function solve(group, systems) {
     const cuts = turns(l.track);
     for (let i = 1; i < cuts.length; i++) l.legs.push(legs[legs.length] = { l, i: legs.length, from: cuts[i - 1], to: cuts[i], runs: [], cuts: [], s: sample(l.track, cuts[i - 1], cuts[i], group.step) });
   }
-  if (group.step) { place(group, legs, overlaps(group, legs)); for (const l of lines) draw(l); }
-  return solved[g] = { systems, lines };
+  if (group.step) { place(group, legs, overlaps(group, legs)); if (rail && legs.length) aside(group.slim, legs, rail.lines.flatMap(l => l.legs)); for (const l of lines) draw(l); }
+  return solved[g] = { systems, lines, rail };
 }
 
-/** Every stretch where two legs run together: { a, b, A, B, way, right }, A and B being matching distances along each. */
-function overlaps({ step, near, far, bridge, least }, legs) {
+/** Every stretch where two legs run together: { a, b, A, B, way, right }, A and B being matching distances along each. own: only look for the first `own` legs beside the rest. */
+function overlaps({ step, near, far, bridge, least }, legs, own = 0) {
   // Every sample of every leg in one set of arrays, and a grid of squares to find the ones nearby.
   const total = legs.reduce((t, g) => t + g.s.n, 0), [x, y, e, v, d] = Array.from({ length: 5 }, () => new Float64Array(total)), leg = new Int32Array(total), grid = new Map(), runs = [];
   const col = t => Math.floor(x[t] / far), row = t => Math.floor(y[t] / far), limit = (far + step) ** 2; let t = 0;
@@ -118,12 +120,12 @@ function overlaps({ step, near, far, bridge, least }, legs) {
     for (const end = t + g.s.n; t < end; t++) { leg[t] = g.i; const k = col(t) * 1e5 + row(t), c = grid.get(k); c ? c.push(t) : grid.set(k, [t]); }
   }
   const best = new Float64Array(legs.length), who = new Int32Array(legs.length);
-  for (const a of legs) {
+  for (const a of own ? legs.slice(0, own) : legs) {
     const hits = new Map(); let c = NaN, r = NaN, by = [];
     for (let i = a.first; i < a.first + a.s.n; i++) {
       if (col(i) !== c || row(i) !== r) {
         c = col(i); r = row(i); by = [];
-        for (let p = -1; p < 2; p++) for (let q = -1; q < 2; q++) for (const m of grid.get((c + p) * 1e5 + r + q) || []) if (leg[m] > a.i) by.push(m);
+        for (let p = -1; p < 2; p++) for (let q = -1; q < 2; q++) for (const m of grid.get((c + p) * 1e5 + r + q) || []) if (leg[m] > a.i && leg[m] >= own) by.push(m);
       }
       const seen = [];
       for (const m of by) {
@@ -230,6 +232,31 @@ function place(group, legs, runs) {
   for (const g of legs) for (const s of g.steps) { s.side = s.way * s.spot.sides.get(strand(s.spot, g.l)); s.wide = s.spot.sides.size; }
 }
 
+/** Light rail over or under a railroad, as on Market Street, steps to one side of it: the side on which most of its lines leave. */
+function aside(slim, legs, rails) {
+  const step = GROUPS[0].step, mine = legs.map((g, i) => ({ g, l: g.l, i, from: g.from, to: g.to, runs: [], s: sample(g.l.track, g.from, g.to, step) }));
+  const theirs = rails.map((g, i) => ({ g, l: g.l, i: mine.length + i, from: g.from, to: g.to, runs: [], s: g.s })), spots = [];
+  for (const r of overlaps({ step, near: 40, far: 120, bridge: 600, least: 700 }, [...mine, ...theirs], mine.length)) {
+    const ends = [r.A[0], r.A[r.A.length - 1]], long = ends[1] - ends[0], m = at(r.a.l.track, (ends[0] + ends[1]) / 2), x = m.p[0] * Math.cos(37.7 * RAD) * M, y = m.p[1] * M;
+    let spot = spots.find(s => Math.hypot(s.x - x, s.y - y) < Math.max(s.long, long) / 2 && Math.abs(s.e * m.e + s.n * m.n) > .7);
+    if (!spot) spots.push(spot = { x, y, e: m.e, n: m.n, long: 0, wide: 0, to: [0, 0], legs: new Map() });
+    if (long > spot.long) { spot.long = long; spot.ends = ends.map(d => at(r.a.l.track, d).p); }
+    const rail = r.b.g.steps.find(s => (r.B[0] + r.B[r.B.length - 1]) / 2 <= s.to), left = Math.sign(r.right); // the railroad on the right: light rail to the left of it
+    spot.wide = Math.max(spot.wide, rail ? rail.wide : 1); spot.to[0] -= left * m.n; spot.to[1] += left * m.e;
+    const had = spot.legs.get(r.a.g) || ends; spot.legs.set(r.a.g, [Math.min(had[0], ends[0]), Math.max(had[1], ends[1])]);
+  }
+  for (const g of legs) for (const s of g.steps) s.side *= slim;
+  for (const spot of spots) for (const [g, own] of spot.legs) {
+    const [from, to] = spot.ends.map((p, i) => { const [off, d] = nearest(g.l.track, p); return off < 200 ? d : own[i]; }).sort((p, q) => p - q), m = at(g.l.track, (from + to) / 2);
+    const way = spot.to[0] * -m.n + spot.to[1] * m.e > 0 ? -1 : 1, steps = [];
+    for (const s of g.steps) {
+      const cuts = [s.from, ...[from, to].filter(d => d > s.from + 60 && d < s.to - 60), s.to];
+      for (let i = 1; i < cuts.length; i++) { const c = (cuts[i - 1] + cuts[i]) / 2; steps.push({ ...s, from: cuts[i - 1], to: cuts[i], ...(c > from && c < to && { side: s.side + way * (spot.wide / 2 + s.wide * slim / 2 + .3), wide: s.wide + spot.wide }) }); }
+    }
+    g.steps = steps;
+  }
+}
+
 // Lines of one railroad in one color share a place, called a strand; a line that ORDER leaves out rides along on a listed line's strand.
 const tag = l => l.sys.key + l.color, strand = (spot, l) => spot.guest.get(tag(l)) || tag(l);
 /** One corridor: ways (leg -> direction against its first leg), runs (the shared stretches there), own (strand -> its first line), sides (strand -> place). */
@@ -277,11 +304,11 @@ function draw(l) {
     for (let i = 1; i < g.steps.length; i++) {
       const p = g.steps[i - 1], q = g.steps[i]; if (p.side === q.side) continue;
       // While lines are together each holds its place: the change happens where the corridor is narrower.
-      const slim = q.wide < p.wide ? q : p, long = Math.max(taper / 3, Math.min(taper, (slim.to - slim.from) / 2)), from = q.from + (Math.sign(p.wide - q.wide) - 1) * long / 2;
-      ramps.push({ from: Math.max(g.from, Math.min(g.to - long, from)), long, by: q.side - p.side });
+      const by = q.side - p.side, slim = q.wide < p.wide ? q : p, long = Math.max(taper / 3, Math.min(taper * Math.max(1, Math.abs(by)), (slim.to - slim.from) / 2)), from = q.from + (Math.sign(p.wide - q.wide) - 1) * long / 2;
+      ramps.push({ from: Math.max(g.from, Math.min(g.to - long, from)), long, by });
     }
     const side = d => ramps.reduce((v, { from, long, by }) => { const t = Math.max(0, Math.min(1, (d - from) / long)); return v + by * t * t * (3 - 2 * t); }, g.steps[0].side);
-    const spots = [...new Set([g.from, ...ramps.flatMap(r => Array.from({ length: 61 }, (_, i) => r.from + r.long * i / 60)), g.to])].sort((p, q) => p - q);
+    const spots = [...new Set([g.from, ...ramps.flatMap(r => { const n = Math.ceil(60 * Math.max(1, Math.abs(r.by))); return Array.from({ length: n + 1 }, (_, i) => r.from + r.long * i / n); }), g.to])].sort((p, q) => p - q);
     let held = 1e9, before = 0;
     spots.forEach((d, i) => {
       const v = side(d), flat = i < spots.length - 1 && Math.abs(side(spots[i + 1]) - v) < 1e-6 && spots[i + 1] - d > taper / 30;

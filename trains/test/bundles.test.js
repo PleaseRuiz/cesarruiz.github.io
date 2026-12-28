@@ -82,12 +82,31 @@ test('lines on one track never lie on top of each other, except where they cross
       close.push(off < 15 && Math.abs(f) > .9 && e > 1 && e < b.track.len - 1 && hav(p.p, SFO) > 1000 ? Math.abs(drawnAt(a, d) - Math.sign(f) * drawnAt(b, e)) : NaN);
     }
     close.forEach((gap, i) => {
-      if (Number.isNaN(gap)) return; seen++; if (gap > .85) return;
+      if (Number.isNaN(gap)) return; seen++; if (gap > (rail.has(a.sys.key) ? .85 : .45)) return; // light rail is drawn closer together
       on++; const reach = close.slice(Math.max(0, i - 6), i + 7); // about a kilometer of railroad, or a few blocks
       if (reach.length === 13 && !reach.some(Number.isNaN)) odd.push(`${a.id}/${b.id} at ${((i + 1) * step / 1000).toFixed(1)} km: ${gap.toFixed(2)}`);
     });
   }
   assert.deepEqual(odd, []); assert.ok(seen > 2000 && on / seen < .05, `${on} of ${seen} spots`);
+});
+
+test('light rail never hides a railroad it runs with, as Muni does with BART on Market Street', () => {
+  let seen = 0, on = 0;
+  for (const a of map.lines.filter(l => ['muni', 'vta'].includes(l.sys.key))) for (const b of map.lines.filter(l => rail.has(l.sys.key))) {
+    let run = 0;
+    for (let d = 100; d < a.track.len; d += 100) {
+      const p = at(a.track, d), [off, e] = nearest(b.track, p.p), f = facing(p, at(b.track, e)), side = drawnAt(a, d) - Math.sign(f) * drawnAt(b, e);
+      run = off < 40 && Math.abs(f) > .9 ? run + 1 : 0; if (run < 8) continue; // together for more than 700 metres
+      seen++; if (Math.abs(side) < .75) on++;
+    }
+  }
+  assert.ok(seen > 200 && on / seen < .05, `${on} of ${seen} spots hidden`);
+});
+
+test('loading the railroads first and the rest later gives the same picture as loading all at once', () => {
+  const S = SYSTEMS.map(l => system(l, JSON.parse(readFileSync(new URL(`../data/${l.key}.json`, import.meta.url))))); bundles(S.slice(0, 4));
+  const later = bundles(S), flat = b => b.lines.map(l => [l.sys.key, l.id, l.pieces.map(p => p.side)]);
+  assert.deepEqual(flat(later), flat(map)); assert.ok(later.lines.every(l => l.pieces.every(p => Math.abs(p.side) < 7)));
 });
 
 test('changes of side are gradual', () => {
