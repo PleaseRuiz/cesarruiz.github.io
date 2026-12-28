@@ -156,6 +156,11 @@ class Grid:
         """Terrain tiles one zoom deeper have the same pixels at half the tile size; the margin is half of one of them."""
         return heights(s.z + 1, s.x0 * 2 - 1, s.y0 * 2 - 1, s.nx * 2 + 2, s.ny * 2 + 2)[256 - PAD:PAD - 256, 256 - PAD:PAD - 256]
 
+    def seabed(s):
+        """The same, one zoom coarser and drawn twice the size. Out at sea the finest tiles hold no depths, only zeros; these do."""
+        a = heights(s.z, s.x0 - 1, s.y0 - 1, s.nx + 2, s.ny + 2)[256 - PAD // 2:PAD // 2 - 256, 256 - PAD // 2:PAD // 2 - 256]
+        return a.repeat(2, 0).repeat(2, 1)
+
     def polygons(s, shapes, colors, back, k=1, holes=True):
         """Fill polygons, largest first, so that a lake on an island, or a clearing in a wood, comes out on top. k: pixels drawn per pixel, for soft edges."""
         im = Image.new('L' if np.ndim(back) == 0 else 'RGB', (s.w * k, s.h * k), back)
@@ -249,7 +254,7 @@ class Ground:
                 s.water = np.where(out, g.polygons(far[0], [255] * len(far[0]), 0, k) / f32(255), s.water)
         raw = g.heights()
         s.sea = (s.ocean > .5) | ((s.water > .5) & (raw < 3))
-        s.depth = np.where(s.water > .4, np.maximum(-raw, 0), 0)
+        s.depth = np.where(s.water > .4, np.maximum(-(np.minimum(raw, g.seabed()) if z > 9 else raw), 0), 0)
         s.h = np.where(s.sea, 0, np.maximum(raw, 0)).astype(f32)
 
     def shade(s):
