@@ -25,15 +25,8 @@ export async function packs(maplibregl, base, get = fetch) {
   maplibregl.addProtocol('bay', async ({ url }) => {
     const [set, z, x, y] = url.slice(6).split('/'), s = index[set]; let data = await tile(set, +z, +x, +y);
     if (s?.type === 'vector') { if (data && s.gzip) data = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); return { data: data || new ArrayBuffer(0) }; }
-    return { data: data || await blank(s) };
+    if (!data) throw Object.assign(Error('no tile'), { status: 404 }); // MapLibre then goes on showing the coarser picture beneath, and says nothing
+    return { data };
   });
   return Object.assign(index, { tile });
 }
-
-// Where a set of pictures has no tile: see-through, or flat ground at sea level for a height tile.
-const blanks = {};
-const blank = s => (blanks[s?.type] ||= (async () => {
-  const c = new OffscreenCanvas(s?.tileSize || 256, s?.tileSize || 256), g = c.getContext('2d');
-  if (s?.type === 'raster-dem') { g.fillStyle = 'rgb(128,0,0)'; g.fillRect(0, 0, c.width, c.height); }
-  return (await c.convertToBlob({ type: 'image/png' })).arrayBuffer();
-})()).then(b => b.slice(0));
