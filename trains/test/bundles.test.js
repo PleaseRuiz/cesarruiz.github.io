@@ -14,6 +14,7 @@ const starts = new Map(map.lines.map(l => { let d = 0; return [l, l.pieces.map(p
 const drawnAt = (l, d) => { const s = starts.get(l); let i = s.length - 1; while (i && s[i] > d) i--; return l.pieces[i].side; };
 const SFO = [-122.3921, 37.6162]; // in and out over the same half mile, where a line passes itself
 const facing = (a, b) => a.e * b.e + a.n * b.n;
+const ends = (l, c) => Math.min(hav(l.track.line[0], c), hav(l.track.line.at(-1), c));
 const same = (a, b) => (rail.has(a.sys.key) && rail.has(b.sys.key)) || a.sys === b.sys;
 /** The sides of some lines where they pass nearest to a spot, all measured to the right of someone heading (e, n). */
 const across = (ids, q, e, n, key = 'bart') => ids.map(id => { const l = get(key, id), d = nearest(l.track, q)[1]; return drawnAt(l, d) * Math.sign(facing(at(l.track, d), { e, n })) + 0; });
@@ -23,14 +24,20 @@ test('the gap grows with the zoom', () => {
   assert.equal(gapAt(3), GAP[0][1]); assert.equal(gapAt(20), GAP.at(-1)[1]); assert.ok(Math.abs(gapAt(11.5) - 4.6) < 1e-9);
 });
 
-test('one entry for each line, its longest version, whole', () => {
+test('one entry for each line: its longest version, whole, and its branches', () => {
   for (const sys of all) {
     const longest = {}; for (const p of sys.patterns) { const { id } = line(sys, p.route); longest[id] = Math.max(longest[id] || 0, sys.tracks[p.shape].len); }
     const mine = map.lines.filter(l => l.sys === sys); assert.deepEqual(mine.map(l => l.id).sort(), Object.keys(longest).sort());
     for (const l of mine) {
       assert.equal(l.track.len, longest[l.id]);
-      assert.ok(Math.abs(l.pieces.reduce((t, p) => t + measure(p.coords).len, 0) - l.track.len) < 5, `${l.id} is drawn from end to end`);
-      l.pieces.forEach((p, i) => { assert.ok(p.coords.length > 1 && Number.isFinite(p.side)); if (i) assert.ok(hav(l.pieces[i - 1].coords.at(-1), p.coords[0]) < .1); });
+      assert.ok(Math.abs(l.pieces.reduce((t, p) => p.branch ? t : t + measure(p.coords).len, 0) - l.track.len) < 5, `${l.id} is drawn from end to end`);
+      l.pieces.forEach((p, i) => {
+        assert.ok(p.coords.length > 1 && Number.isFinite(p.side)); const q = l.pieces[i - 1];
+        if (q && p.branch === q.branch) assert.ok(hav(q.coords.at(-1), p.coords[0]) < .1);
+        if (p.branch && p.branch !== q.branch) { // a branch leaves its line where the line is drawn, unless it begins there
+          const c = p.coords[0], [off, d] = nearest(l.track, c); if (off < 20 && ends(l, c) > 400) assert.ok(Math.abs(p.side - drawnAt(l, d) * Math.sign(facing(at(measure(p.coords), 0), at(l.track, d)))) < .15, `${l.id} at ${c}`);
+        }
+      });
     }
   }
 });
@@ -111,7 +118,7 @@ test('loading the railroads first and the rest later gives the same picture as l
 
 test('changes of side are gradual', () => {
   for (const l of map.lines) l.pieces.forEach((p, i) => {
-    if (!i) return; const q = l.pieces[i - 1], c = q.coords.at(-1), before = at(measure(q.coords), 1e9), after = at(measure(p.coords), 0);
+    if (!i || p.branch !== l.pieces[i - 1].branch) return; const q = l.pieces[i - 1], c = q.coords.at(-1), before = at(measure(q.coords), 1e9), after = at(measure(p.coords), 0);
     if (facing(before, after) < -.9) assert.ok(Math.abs(p.side + q.side) < .02, `${l.id} turns back at ${c} without crossing its own track`);
     else assert.ok(Math.abs(p.side - q.side) < .11, `${l.id} jumps from ${q.side} to ${p.side} at ${c}`);
   });
@@ -128,6 +135,24 @@ test('every train rides on its own line, in both directions', () => {
     }
   }
   assert.deepEqual(off.slice(0, 5), []); assert.ok(n > 5000);
+});
+
+test('wherever a train goes its line is drawn, and on the branches too it rides on it', () => {
+  let n = 0;
+  for (const sys of all) {
+    const far = { ferry: 230 }[sys.key] || 80, seen = new Set();
+    for (const pat of sys.patterns) {
+      const { id } = line(sys, pat.route), key = id + '/' + pat.shape; if (seen.has(key)) continue; seen.add(key);
+      const l = get(sys.key, id), track = sys.tracks[pat.shape], run = { sys, pat, track }, side = l.pieces.filter(p => p.branch).map(p => [measure(p.coords), p.side]); let bare = 0;
+      for (let d = 0; d < track.len; d += 50) {
+        const p = at(track, d); if (nearest(l.track, p.p)[0] < far) { bare = 0; continue; }
+        const [off, m, v, e] = side.map(([t, v]) => { const [o, e] = nearest(t, p.p); return [o, t, v, e]; }).sort((a, b) => a[0] - b[0])[0] || [1e9];
+        bare = off < far ? 0 : bare + 50; assert.ok(bare < 300, `${sys.key} ${id} to ${sys.stations[pat.stops.at(-1)][0]} runs beside no line at ${d}`);
+        if (off < 15 && e > 60 && e < m.len - 60) { n++; assert.ok(Math.abs(map.side(run, d) - v * Math.sign(facing(p, at(m, e)))) < .2, `${sys.key} ${id} ${pat.shape} at ${d}`); }
+      }
+    }
+  }
+  assert.ok(n > 1000, `${n}`); assert.ok(get('amtrak', 'Gold Runner').pieces.some(p => p.branch));
 });
 
 test('a train standing at the airport is on its line whichever way it faces', () => {

@@ -1,7 +1,7 @@
 // Lines that share a corridor, drawn side by side. Works out, for every point of every line, how far to one side it is drawn,
 // and gives the same answer for the trains, so that a train always rides on its own line.
 import { SYSTEMS, ORDER, line } from './look.js';
-import { at, nearest, RAD, M } from './geo.js';
+import { at, measure, nearest, RAD, M } from './geo.js';
 
 /** Pixels between two lines side by side, by zoom. */
 export const GAP = [[7, 1.8], [10, 3.2], [13, 6], [16, 10]];
@@ -13,23 +13,24 @@ export function gapAt(zoom) {
 
 // Which systems share corridors with one another, and what counts as sharing, in metres. Tracks go together when they come within `near`, for as long
 // as they stay within `far`; gaps shorter than `bridge` are closed and stretches shorter than `least` ignored. A change of place takes `taper`.
-// slim: light rail is drawn thinner, and closer together, than the railroads.
+// slim: light rail is drawn thinner, and closer together, than the railroads. stray: how far from its longest version another version of a line has to
+// run before that stretch is drawn too.
 const GROUPS = [
-  { keys: ['bart', 'caltrain', 'smart', 'amtrak'], step: 100, near: 150, far: 300, bridge: 500, least: 500, taper: 600 },
-  { keys: ['muni'], slim: .6, step: 25, near: 35, far: 60, bridge: 300, least: 350, taper: 220 },
-  { keys: ['vta'], slim: .6, step: 50, near: 35, far: 60, bridge: 500, least: 500, taper: 300 },
-  { keys: ['ferry'] },
+  { keys: ['bart', 'caltrain', 'smart', 'amtrak'], step: 100, near: 150, far: 300, bridge: 500, least: 500, taper: 600, stray: 60 },
+  { keys: ['muni'], slim: .6, step: 25, near: 35, far: 60, bridge: 300, least: 350, taper: 220, stray: 40 },
+  { keys: ['vta'], slim: .6, step: 50, near: 35, far: 60, bridge: 500, least: 500, taper: 300, stray: 40 },
+  { keys: ['ferry'], stray: 200 },
 ];
 const APART = 40; // metres: tracks further apart than this really are side by side, so they keep the order they have on the ground
 
-/** Where lines share a corridor, give each its own place side by side. */
+/** Where lines share a corridor, give each its own place side by side. A piece with a `branch` number belongs to one of its line's branches. */
 export function bundles(systems) {
   const parts = [];
   for (const g of GROUPS) parts.push(solve(g, g.keys.map(k => systems.find(s => s.key === k)).filter(Boolean), g.slim && parts[0]));
-  const rank = SYSTEMS.map(s => s.key), lines = parts.flatMap(p => p.lines).sort((a, b) => rank.indexOf(a.sys.key) - rank.indexOf(b.sys.key));
+  const rank = SYSTEMS.map(s => s.key), lines = parts.flatMap(p => p.lines).filter(l => !l.main).sort((a, b) => rank.indexOf(a.sys.key) - rank.indexOf(b.sys.key));
   const kept = new WeakMap(); // pattern -> its places
   return {
-    lines: lines.map(({ sys, id, color, name, kind, track, pieces }) => ({ sys, id, color, name, kind, track, pieces })),
+    lines: lines.map(({ sys, id, color, name, kind, track, all }) => ({ sys, id, color, name, kind, track, pieces: all.flatMap((l, i) => i ? l.pieces.map(p => ({ ...p, branch: i })) : l.pieces) })),
     side(run, d) {
       let p = kept.get(run.pat);
       if (!p) { const l = line(run.sys, run.pat.route).id, own = lines.find(x => x.sys === run.sys && x.id === l); if (own && !own.kept.has(run.track)) own.kept.set(run.track, along(own, run.track)); kept.set(run.pat, p = own ? own.kept.get(run.track) : ALONE); }
@@ -59,14 +60,38 @@ function thin(x, y) {
 }
 
 // --- the drawn lines -----------------------------------------------------------------------------------------------------
-/** One entry per line of a system: its longest version. Lines that ORDER leaves out come first, so the everyday ones are drawn over them. */
-function drawn(sys) {
+/**
+ * One entry per line of a system: its longest version. Lines that ORDER leaves out come first, so the everyday ones are drawn over them.
+ * all: that entry and one more for every branch, each with `main` pointing back at it.
+ */
+function drawn(sys, stray) {
   const by = new Map(), order = ORDER[sys.key];
   for (const pat of sys.patterns) {
-    const l = line(sys, pat.route), track = sys.tracks[pat.shape], had = by.get(l.id);
-    if (!had || track.len > had.track.len) by.set(l.id, { ...l, sys, track, order: order ? order.indexOf(l.id) : pat.route });
+    const l = line(sys, pat.route), track = sys.tracks[pat.shape], had = by.get(l.id) || by.set(l.id, { ...l, sys, track, tracks: new Set(), order: order ? order.indexOf(l.id) : pat.route }).get(l.id);
+    had.tracks.add(track); if (track.len > had.track.len) had.track = track;
   }
-  return [...by.values()].sort((a, b) => a.order - b.order);
+  const lines = [...by.values()].sort((a, b) => a.order - b.order);
+  for (const l of lines) l.all = [l, ...branches(l, stray).map(track => ({ ...l, track, main: l }))];
+  return lines.flatMap(l => l.all);
+}
+
+/** The stretches of a line's other versions that lie away from its longest one: a true branch, or the other street of a one-way pair. As tracks of their own. */
+function branches({ track, tracks }, stray) {
+  const step = Math.min(50, stray), limit = stray ** 2 + (step / 2) ** 2, grid = new Map(), out = [], key = (x, y) => Math.floor(x / stray) * 1e5 + Math.floor(y / stray);
+  const add = s => { for (let i = 0; i < s.n; i++) { const k = key(s.x[i], s.y[i]), c = grid.get(k); c ? c.push(s.x[i], s.y[i]) : grid.set(k, [s.x[i], s.y[i]]); } };
+  const off = (x, y) => { let best = Infinity; for (let p = -1; p < 2; p++) for (let q = -1; q < 2; q++) { const c = grid.get(key(x + p * stray, y + q * stray)); if (c) for (let i = 0; i < c.length; i += 2) { const h = (c[i] - x) ** 2 + (c[i + 1] - y) ** 2; if (h < best) best = h; } } return best; };
+  add(sample(track, 0, track.len, step));
+  for (const t of [...tracks].filter(t => t !== track).sort((a, b) => b.len - a.len)) {
+    const s = sample(t, 0, t.len, step), away = Float64Array.from(s.d, (_, i) => off(s.x[i], s.y[i])), found = [];
+    for (let i = 0; i < s.n; i++) if (away[i] > limit) {
+      let a = i, b = i; while (b < s.n - 1 && away[b + 1] > limit) b++;
+      i = b; if (s.d[b] - s.d[a] < 250) continue;
+      while (a && away[a] > step ** 2 / 2 && away[a - 1] <= away[a]) a--; while (b < s.n - 1 && away[b] > step ** 2 / 2 && away[b + 1] <= away[b]) b++; // from where it leaves to where it is back
+      found.push(measure(slice(t, s.d[a], s.d[b])));
+    }
+    for (const f of found) { out.push(f); add(sample(f, 0, f.len, step)); }
+  }
+  return out;
 }
 
 /** Where a track turns back on itself, as BART does at the airport: the distances that divide it into legs. */
@@ -99,15 +124,26 @@ const solved = []; // the latest answer for each group, so that adding a system 
 function solve(group, systems, rail) {
   const g = GROUPS.indexOf(group), had = solved[g];
   if (had && had.rail === rail && had.systems.length === systems.length && systems.every((s, i) => s === had.systems[i])) return had;
-  const lines = systems.flatMap(drawn), legs = [];
+  const lines = systems.flatMap(s => drawn(s, group.stray)), legs = [];
   for (const l of lines) {
     l.group = group; l.legs = []; l.kept = new Map(); // track -> its places
     if (!group.step) { l.places = ALONE; l.pieces = [{ coords: l.track.line, side: 0 }]; continue; }
     const cuts = turns(l.track);
     for (let i = 1; i < cuts.length; i++) l.legs.push(legs[legs.length] = { l, i: legs.length, from: cuts[i - 1], to: cuts[i], runs: [], cuts: [], s: sample(l.track, cuts[i - 1], cuts[i], group.step) });
   }
-  if (group.step) { place(group, legs, overlaps(group, legs)); if (rail && legs.length) aside(group.slim, legs, rail.lines.flatMap(l => l.legs)); for (const l of lines) draw(l); }
+  if (group.step) { place(group, legs, overlaps(group, legs)); if (rail && legs.length) aside(group.slim, legs, rail.lines.flatMap(l => l.legs)); for (const l of lines) if (l.main) join(l); for (const l of lines) draw(l); }
   return solved[g] = { systems, lines, rail };
+}
+
+/** A branch begins and ends where its line is drawn, and only then moves to its own place. */
+function join(l) {
+  const first = l.legs[0], last = l.legs[l.legs.length - 1];
+  for (const [g, end, d] of [[first, 0, first.from], [last, 1, last.to]]) {
+    const here = at(l.track, d), [off, m] = nearest(l.main.track, here.p); if (off > 45) continue;
+    const there = at(l.main.track, m), leg = l.main.legs.find(x => m <= x.to) || l.main.legs[l.main.legs.length - 1], s = leg.steps.find(x => m <= x.to) || leg.steps[leg.steps.length - 1], side = s.side * Math.sign(there.e * here.e + there.n * here.n);
+    const own = g.steps[end ? g.steps.length - 1 : 0], cut = Math.min(20, (own.to - own.from) / 3); if (own.side === side) continue;
+    end ? g.steps.push({ ...own, from: own.to -= cut, to: d, side, wide: 1e3 }) : g.steps.unshift({ ...own, to: own.from += cut, from: d, side, wide: 1e3 });
+  }
 }
 
 /** Every stretch where two legs run together: { a, b, A, B, way, right }, A and B being matching distances along each. own: only look for the first `own` legs beside the rest. */
@@ -329,7 +365,8 @@ function slice(track, from, to) {
 // --- the trains ----------------------------------------------------------------------------------------------------------
 /** The places of a line, carried over to another version of its track: the other direction, a shorter run, a way round. */
 function along(l, track) {
-  if (track === l.track || !l.places.y.some(Boolean)) return l.places;
+  if (track === l.track) return l.places; if (!l.all.some(x => x.places.y.some(Boolean))) return ALONE;
+  const legs = l.all.flatMap(x => x.legs);
   const { step, far, taper } = l.group, X = [], Y = [], cuts = turns(track);
   for (let c = 1; c < cuts.length; c++) {
     const s = sample(track, cuts[c - 1], cuts[c], step / 2); let g = null, m = 0, best, any, skip = 0;
@@ -343,9 +380,9 @@ function along(l, track) {
       };
       best = any = 1e12;
       if (g) look(g, m - 2, m + 2);
-      if (best > step * step && s.d[i] >= skip) { best = any = 1e12; for (const o of l.legs) look(o, 0, o.s.n); skip = s.d[i] + Math.sqrt(any) - far; } // far away: no need to look again for a while
+      if (best > step * step && s.d[i] >= skip) { best = any = 1e12; for (const o of legs) look(o, 0, o.s.n); skip = s.d[i] + Math.sqrt(any) - far; } // far away: no need to look again for a while
       let side = NaN;
-      if (best < far * far) { const o = g.s, way = Math.sign(o.e[m] * e + o.v[m] * v), d = o.d[m] + (x - o.x[m]) * o.e[m] + (y - o.y[m]) * o.v[m]; side = way * value(l.places, Math.max(g.from + .01, Math.min(g.to - .01, d))); }
+      if (best < far * far) { const o = g.s, way = Math.sign(o.e[m] * e + o.v[m] * v), d = o.d[m] + (x - o.x[m]) * o.e[m] + (y - o.y[m]) * o.v[m]; side = way * value(g.l.places, Math.max(g.from + .01, Math.min(g.to - .01, d))); }
       X.push(s.d[i]); Y.push(side);
     }
   }
