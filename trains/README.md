@@ -1,7 +1,8 @@
 # Bay Area trains
 
 The trains, trams, cable cars and ferries of the San Francisco Bay Area, moving on a 3D map, at cesarruiz.com/trains/ once this is on
-`main`. Pick one to see its stops, ride along behind it, plan a trip, or run the whole day forward and back.
+`main`. Pick one to see its stops, ride along behind it, plan a trip, or run the whole day forward and back. Every station, train and trip has
+its own address, to keep or to send to somebody.
 
 Inspired by Subwaze (subwaze.io), which does this for the New York subway. No code or artwork is taken from it.
 
@@ -69,6 +70,7 @@ and it says so. If the clock of a phone or computer is minutes off, the map noti
 
 No build step: the files are the site. To look at it on your own computer, run `python3 -m http.server` in the repository's folder and open
 http://localhost:8000/trains/. Tests: `node --test trains/test/*.test.js`, and `python3 -I trains/test/refresh.py` for the weekly refresh.
+The first of these also opens the page in Chrome, where there is one, and tries it out.
 
 ## Credits
 
