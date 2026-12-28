@@ -5,17 +5,21 @@ Working notes for whoever picks this up. Delete this `notes` folder before the b
 **Works now:** the page on this branch is still version 1 (`index.html`, `app.js`, `live.js`, `config.js`, `timetable.json`, `relief.jpg`).
 
 **Finished and tested for version 2, not used by the page yet:** `data/*.json`, `lib/` (time, geo, engine, look, sun, clock, bundles, live, alerts,
-planner, search, day), `map/packs.js`, `map/trains.js` and `map/models.js` (3D trains), `map/ride.js` (camera that rides along), `scenery/` relief, night
-and dem, `settings.js`, `sw.js`, `manifest.webmanifest`, `icons/`, `vendor/fonts/`, `tools/{build_timetable,build_relief,pack}.py`,
+planner, search, day), `map/packs.js`, `map/trains.js` and `map/models.js` (3D trains), `map/ride.js` (camera that rides along), `map/landmarks.js` (bridges and towers), `scenery/` relief, night,
+dem, detail and clear.json, `settings.js`, `sw.js`, `manifest.webmanifest`, `icons/`, `vendor/fonts/`, `tools/{build_timetable,build_relief,build_detail,pack}.py`,
 `relay/worker.js`, the tests in `test/`, the two GitHub workflows, `credits.md` here.
 
-**Being built (whatever is committed is finished; the rest starts again from its brief in `builders.js`):** detail, landmarks, scene.
+**Being built (whatever is committed is finished; the rest starts again from its brief in `builders.js`):** scene, page. An independent review of the
+finished parts runs beside them (`review.js`, part `engine`).
 
-**Next, in this order:** page (joins everything, replaces version 1; its look is settled in `mockup/`), then the share image from the finished map, README,
-an independent review with fixes, the pull request text. Never more than three helpers at a time. Start one with the Workflow tool:
+**Small joins to make when scene and page are in:** trains get `height: p => Math.max(scene.height(p), marks.deck(p))`, so that the Capitol Corridor rides on the
+Benicia bridge; the San Francisco label sits on the Bay Bridge at the whole-Bay zoom: move it a little west.
+
+**Next, in this order:** page (joins everything, replaces version 1; its look is settled in `mockup/`), then the independent review (`review.js`, parts truth, failure,
+people, speed, safety, eyes, code; `args.at` = helpers at a time) with fixes, the share image from the finished map, README, the pull request text. Never more than three helpers at a time. Start one with the Workflow tool:
 `scriptPath` = this folder's `builders.js`, `args` = `{ "parts": ["page"], "effort": "xhigh" }` (high for detail and landmarks).
 
-**Still to test in the real page:** the ride camera's drag, wheel and pinch, end of a trip, and reduced motion; line colors at night.
+**An idea that waits for approval:** the bay's real fog, from the cloud heights airports report (api.weather.gov, free, no key); this environment does not let us reach it.
 
 **Caltrain's website is off limits** (its terms forbid automated reading; `credits.md`). The relay changed with that: it now answers `/bart` and `/rest`, which
 version 1's `config.js` does not know. That matters only if version 1 were put online together with the relay.

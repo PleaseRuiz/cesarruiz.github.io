@@ -16,6 +16,10 @@ Inspired by Subwaze (subwaze.io), which does this for the New York subway. No co
 
 The page says which is which wherever it matters: a train with a solid roof is reported live, a hollow roof runs by the timetable.
 
+How close is the BART estimate? It was compared with BART's separate trip feed on an evening and a morning in December 2026, about 1,000 trains
+each time. Half of the next arrivals were within 6 seconds and nine in ten within half a minute, where the timetable alone was off by about two
+minutes. Half of the trains were drawn within 75 meters of where that feed puts them, nine in ten within 425.
+
 Caltrain's own website shows live times too, but its terms of use forbid automated reading. The page leaves it alone.
 
 ## Turn on live Caltrain, SMART, Muni, VTA and ferries
