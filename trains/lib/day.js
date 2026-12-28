@@ -1,11 +1,15 @@
 // How busy a day is, for the strip along the bottom: how many vehicles each railroad has out, from 3 in the morning to 3 the next.
 import { runsOn } from './engine.js';
-import { dayOf, serviceDay } from './time.js';
+import { back, dayOf, serviceDay } from './time.js';
 
 export const STEP = 300, SLOTS = 288; // five minutes, a whole day of them
 
 /** The day a moment belongs to on the strip: before 3 AM it is still the day before. from and to are in seconds since 1970. */
-export function strip(t) { const { ymd } = serviceDay(t - 10800), from = dayOf(ymd).zero + 10800; return { ymd, from, to: from + SLOTS * STEP }; }
+export function strip(t) {
+  let { ymd } = serviceDay(t - 10800), from = dayOf(ymd).zero + 10800;
+  if (t < from) { ymd = back(ymd, 1); from = dayOf(ymd).zero + 10800; } // the night the clocks go back has an hour more than its strip: it stays with the old day
+  return { ymd, from, to: from + SLOTS * STEP };
+}
 
 const kept = new WeakMap();
 /** Vehicles out at each of the 288 moments of the strip that holds t, by the timetable alone. */

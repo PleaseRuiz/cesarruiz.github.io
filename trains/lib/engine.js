@@ -1,16 +1,31 @@
 // Which trains are out, where each one is, and when it calls at each station. No page, no map: plain data in, plain data out.
 import { serviceDay, dayOf, back } from './time.js';
-import { measure, nearest } from './geo.js';
+import { measure } from './geo.js';
 
-/** A railroad ready for use: one file from data/, joined to its entry in SYSTEMS (config.js). */
+/** A railroad ready for use: one file from data/, joined to its entry in SYSTEMS (look.js). */
 export function system(look, json) {
   return { ...json, key: look.key, look, tracks: json.shapes.map(measure), live: null, days: new Map() };
 }
 
-// Every trip of one service day. Past the end of a timetable, its last matching weekday is used instead.
+/** For each part of a railroad's data, the days that have trains of their own: holidays, big games. */
+function special(sys) {
+  if (sys.special) return sys.special;
+  const pairs = new Set(sys.trips.map(t => t[5] + ' ' + sys.routes[sys.patterns[t[2]].route][4])), out = sys.until.map(() => new Set());
+  for (const p of pairs) { const [s, part] = p.split(' '), { add, cut } = sys.services[s]; for (const ymd of [...add, ...cut]) out[part].add(ymd); }
+  return sys.special = out;
+}
+/** The day whose trains run on ymd: that day itself, or past the end of the timetable the last ordinary one of the same weekday. */
+function stand(ymd, end, odd) {
+  if (ymd <= end) return ymd;
+  while (ymd > end) ymd = back(ymd, 7);
+  let y = ymd; for (let i = 0; i < 8 && odd.has(y); i++) y = back(y, 7);
+  return odd.has(y) ? ymd : y; // where every day is listed one by one, none is ordinary
+}
+
+// Every trip of one service day.
 function dayRuns(sys, day) {
-  const kept = sys.days.get(day.ymd); if (kept) return kept;
-  const out = [], dates = sys.until.map(end => { let y = day.ymd; while (y > end) y = back(y, 7); return y; });
+  const kept = sys.days.get(day.ymd); if (kept) { sys.days.delete(day.ymd); sys.days.set(day.ymd, kept); return kept; } // to the end of the line: the day unused longest goes first
+  const out = [], dates = sys.until.map((end, part) => stand(day.ymd, end, special(sys)[part]));
   const runs = new Set(), svc = {};
   for (const trip of sys.trips) {
     const pat = sys.patterns[trip[2]], ymd = dates[sys.routes[pat.route][4]], k = trip[5] + ymd;
@@ -40,7 +55,7 @@ export const out = (runs, t) => runs.filter(r => !r.cancelled && r.D[0] - 60 < t
 
 /**
  * Work a live report into a run. Sets A and D (arrival and departure at each stop, in seconds since 1970), live, late (seconds) and cancelled.
- * report: { stops: [{ id, arr, dep, late }], at: [lon, lat], time, cancelled, date }, every part optional. No report: plain timetable.
+ * report: { late, stops: [{ id, arr, dep, late }], time, cancelled, date }, every part optional: late is the whole train's, stops say it more exactly. No report: plain timetable.
  */
 export function plan(run, report) {
   const { pat, prof, base } = run, n = pat.d.length, A = run.A ||= new Float64Array(n), D = run.D ||= new Float64Array(n);
@@ -49,12 +64,7 @@ export function plan(run, report) {
   if (!report || (report.date && report.date !== run.ymd)) return run;
   if (report.cancelled) { run.cancelled = true; run.report = report; return run; }
   const late = Array(n), gone = Array(n), most = report.date ? 28800 : 7200; // hours late is believed only of a report that names its day
-  if (report.at && report.time) { // where it was, and when: compare with when it was due there
-    const [off, d] = nearest(run.track, report.at); let i = 1;
-    while (i < n - 1 && pat.d[i] < d) i++;
-    const f = Math.max(0, Math.min(1, (d - pat.d[i - 1]) / (pat.d[i] - pat.d[i - 1]))), l = report.time - (D[i - 1] + f * (A[i] - D[i - 1]));
-    if (off < 1000 && l > -7200 && l < most) late.fill(d < pat.d[0] + 150 ? Math.max(0, l) : l);
-  }
+  if (report.late > -7200 && report.late < most) late.fill(report.late);
   for (const s of report.stops || []) {
     const i = s.k ?? pat.ids.indexOf(s.id); if (!(i >= 0 && i < n)) continue;
     const l = s.arr ? s.arr - A[i] : s.dep ? s.dep - D[i] : s.late;

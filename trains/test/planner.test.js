@@ -1,14 +1,14 @@
 // The trip planner against a slow search that is easy to trust, and against what someone who lives here would expect. Real timetables, no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { SYSTEMS, line } from '../lib/look.js';
-import { system, runsOn, apply } from '../lib/engine.js';
+import { line } from '../lib/look.js';
+import { runsOn, apply } from '../lib/engine.js';
+import { all } from './frozen.js';
 import { hav } from '../lib/geo.js';
 import { dayOf } from '../lib/time.js';
 import { network, options, plans, spot } from '../lib/planner.js';
 
-const S = SYSTEMS.map(l => system(l, JSON.parse(readFileSync(new URL(`../data/${l.key}.json`, import.meta.url)))));
+const S = all();
 const sysOf = key => S.find(s => s.key === key), st = (key, name) => { const sys = sysOf(key), i = sys.stations.findIndex(x => x[0] === name); assert.ok(i >= 0, `${key} ${name}`); return { sys, i }; };
 const at = (ymd, h, m = 0) => dayOf(ymd).zero + h * 3600 + m * 60, WED = '20270113', ask = (from, to, t, more) => plans({ systems: S, from, to, at: t, ...more });
 const rides = j => j.legs.filter(l => l.kind === 'ride'), ids = j => rides(j).map(l => l.run.sys.key), stop = (l, k) => l.run.sys.stations[l.run.pat.stops[k]][0], best = l => l.find(j => j.best);

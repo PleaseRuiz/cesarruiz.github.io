@@ -1,6 +1,6 @@
 // Live reports: where the trains really are. Reads the railroads' public feeds and turns each into reports for plan() in engine.js.
 import { runsOn, out, apply } from './engine.js';
-import { nearest, at as along, hav, RAD } from './geo.js';
+import { nearest, at as along, hav, RAD, M } from './geo.js';
 import { line } from './look.js';
 import { RELAY, BART, BART_KEY, AMTRAKER } from '../settings.js';
 
@@ -232,33 +232,56 @@ const AGENCY = { CT: 'caltrain', SA: 'smart', SF: 'muni', SC: 'vta', GF: 'ferry'
 const OWN = { smart: /^smart$/i, caltrain: /^(local|limited|express|south county)\b/i }; // their route names, for a feed that does not say whose vehicle it is
 const lineKey = (sys, route) => sys.key === 'smart' ? 'smart' : sys.key === 'caltrain' ? (/^south county$/i.test(route) ? 'South County' : 'caltrain') : sys.key === 'vta' ? route.replace(/ Line$/i, '').replace(/^Ora?nge$/i, 'orange').toLowerCase() : route.replace(/-\d+$/, '').toUpperCase();
 
+/** For each leg between two stops, the place on it nearest to q, as [metres off, metres along the track]. Leg by leg, because a line may pass the same water twice, out and back. */
+function legs({ line, cum }, pd, q) {
+  const out = Array.from({ length: pd.length - 1 }, () => [1e9, 0]), k = Math.cos(q[1] * RAD) * M; let first = 0;
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1], b = line[i], bx = (b[0] - a[0]) * k, by = (b[1] - a[1]) * M, px = (q[0] - a[0]) * k, py = (q[1] - a[1]) * M, long = cum[i] - cum[i - 1] || 1, best = (px * bx + py * by) / (bx * bx + by * by || 1);
+    while (first < out.length - 1 && pd[first + 1] <= cum[i - 1]) first++;
+    for (let j = first; j < out.length && (j === first || pd[j] < cum[i]); j++) {
+      const t = clamp(best, j ? clamp((pd[j] - cum[i - 1]) / long, 0, 1) : 0, j < out.length - 1 ? clamp((pd[j + 1] - cum[i - 1]) / long, 0, 1) : 1), off = Math.hypot(px - t * bx, py - t * by);
+      if (off < out[j][0]) out[j] = [off, cum[i - 1] + t * long];
+    }
+  }
+  return out;
+}
+
 /** Reads vehicles for one system, feed after feed. A vehicle whose trip is unknown goes to the run of its line and direction that it fits best, one vehicle to one run, or is left out. */
 export function vehicles(sys) {
-  let past = new Map(); // vehicle id -> { at, bearing, key: its run }
+  let past = new Map(); // vehicle id -> { at, bearing, key: its run, late, end: it stands at its last stop }
   return function read(feed, now) {
     if (Math.abs(now - feed.time) > 300) throw Error('old');
     const run = finder(sys, now), trips = new Map(), left = [], kept = new Map(), used = new Set(), ferry = sys.key === 'ferry';
     const names = new Set(sys.routes.map((r, i) => lineKey(sys, line(sys, i).id)));
-    const give = (v, r) => { used.add(r.key); trips.set(r.trip[0], { at: v.at, time: v.time, date: r.ymd, stops: [] }); };
-    const lateness = (v, r) => { // seconds behind the timetable if this vehicle were that run, or null if it is not on its track or faces the other way
-      const [off, d] = v.spots.get(r.track) || v.spots.set(r.track, nearest(r.track, v.at)).get(r.track); if (off > (ferry ? 2500 : 120)) return null;
-      if (v.bearing !== undefined) { const w = along(r.track, d); if (w.n * Math.cos(v.bearing * RAD) + w.e * Math.sin(v.bearing * RAD) < .3) return null; }
-      const pd = r.pat.d; let i = 1; while (i < pd.length - 1 && pd[i] < d) i++;
-      const f = clamp((d - pd[i - 1]) / (pd[i] - pd[i - 1] || 1), 0, 1); return v.time - (r.base + r.prof[2 * i - 1] + f * (r.prof[2 * i] - r.prof[2 * i - 1]));
+    const give = (v, r, { late, end }) => { used.add(r.key); Object.assign(kept.get(v.id), { key: r.key, late, end }); trips.set(r.trip[0], { late, time: v.time, date: r.ymd, stops: [] }); };
+    /** If this vehicle were that run: { late: seconds behind the timetable, end: it is at its last stop }. null if it is not on its track, or (strict) faces the other way. */
+    const fits = (v, r, strict) => {
+      const pd = r.pat.d, n = pd.length - 1, due = i => r.base + r.prof[i], old = past.get(v.id), places = v.spots.get(r.pat) || v.spots.set(r.pat, legs(r.track, pd, v.at)).get(r.pat);
+      const close = Math.min(...places.map(p => p[0])); let best = null, least = Infinity; if (close > (ferry ? 2500 : 120)) return null;
+      places.forEach(([off, d], i) => {
+        if (off > close + (ferry ? 800 : 30)) return;
+        const w = along(r.track, d), right = v.bearing === undefined || w.n * Math.cos(v.bearing * RAD) + w.e * Math.sin(v.bearing * RAD) >= .3; if (strict && !right) return;
+        const near = Math.min(150, (pd[i + 1] - pd[i]) / 4), s = d < pd[i] + near ? i : d > pd[i + 1] - near ? i + 1 : -1; let late;
+        if (s < 0) late = v.time - due(2 * i + 1) - (d - pd[i]) / (pd[i + 1] - pd[i]) * (due(2 * i + 2) - due(2 * i + 1));
+        else if (s === n) late = old?.end && old.key === r.key ? old.late : v.time - due(2 * n); // the minutes it stands there after its trip do not count
+        else late = Math.max(0, v.time - due(2 * s + 1)) + (s ? Math.min(0, v.time - due(2 * s)) : 0); // at a stop it is late only once it should have left
+        const score = Math.abs(late) + (right ? 0 : 240); if (score < least) { least = score; best = { late, end: s === n }; }
+      });
+      return best;
     };
     for (const raw of feed.vehicles) {
       if (raw.agency ? AGENCY[raw.agency] !== sys.key : !(OWN[sys.key] ? OWN[sys.key].test(raw.route) : names.has(lineKey(sys, raw.route))) && !run(raw.trip)) continue;
       if (raw.time < now - 300 || !raw.at[0]) continue;
       const old = past.get(raw.id), v = { ...raw, spots: new Map(), bearing: raw.bearing || (old && hav(old.at, raw.at) > 40 ? way(old.at, raw.at) : old?.bearing) }, r = v.trip && run(v.trip);
       kept.set(v.id, { at: v.at, bearing: v.bearing, key: old?.key });
-      const l = r && lateness({ ...v, bearing: undefined }, r);
-      if (r && !used.has(r.key) && l !== null && Math.abs(l) < 5400) { give(v, r); kept.get(v.id).key = r.key; } else if (v.bearing !== undefined) left.push(v);
+      const fit = r && !used.has(r.key) && fits(v, r);
+      if (fit && Math.abs(fit.late) < 5400) give(v, r, fit); else if (v.bearing !== undefined) left.push(v);
     }
     const byLine = new Map(); for (const r of runsOn(sys, now)) if (r.start < now + 300 && r.end > now - 1200) { const n = lineKey(sys, line(sys, r.pat.route).id); (byLine.get(n) || byLine.set(n, []).get(n)).push(r); }
     const pairs = [];
-    for (const v of left) for (const r of byLine.get(lineKey(sys, v.route)) || []) if (!used.has(r.key)) { const l = lateness(v, r); if (l !== null && l > -240 && l < 1200) pairs.push([Math.abs(l) * (kept.get(v.id).key === r.key ? .2 : 1), v, r]); }
+    for (const v of left) for (const r of byLine.get(lineKey(sys, v.route)) || []) if (!used.has(r.key)) { const fit = fits(v, r, true); if (fit?.late > -240 && fit.late < 1200) pairs.push([Math.abs(fit.late) * (kept.get(v.id).key === r.key ? .2 : 1), v, r, fit]); }
     const placed = new Set();
-    for (const [, v, r] of pairs.sort((a, b) => a[0] - b[0])) if (!placed.has(v) && !used.has(r.key)) { placed.add(v); give(v, r); kept.get(v.id).key = r.key; }
+    for (const [, v, r, fit] of pairs.sort((a, b) => a[0] - b[0])) if (!placed.has(v) && !used.has(r.key)) { placed.add(v); give(v, r, fit); }
     past = kept;
     return { time: feed.time, trips };
   };

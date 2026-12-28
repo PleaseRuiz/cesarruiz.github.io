@@ -6,7 +6,8 @@
     python3 -I trains/tools/build_timetable.py --out DIR        write somewhere else
 
 Standard library only. A new file replaces the old one only if it passes check(): it covers today, and it does not lose a
-large share of the stations or trains the old one had. Anything else stops with the reason and leaves the old file alone.
+large share of the stations or trains the old one had. Anything else stops with the reason and leaves the old file alone. A timetable
+published ahead of its first day waits: until that day the old file is the right one.
 
 What a file holds:
   until     last date of each source's timetable (a system can have two sources, such as two ferry companies)
@@ -439,6 +440,21 @@ def busiest(d, today):
     return max(sum(1 for t in d['trips'] if on(d['services'][t[5]], shift(today, n))) for n in range(7))
 
 
+def running(d, part, ymd):
+    """Whether one of a file's sources has any train on a day."""
+    return any(on(d['services'][s], ymd) for s in {t[5] for t in d['trips'] if d['routes'][d['patterns'][t[2]]['route']][4] == part})
+
+
+def begins(new, old, today):
+    """The first day of a timetable that was published ahead of time. Until then the present file is the right one."""
+    for part, end in enumerate(old['until'] if old else []):
+        if part < len(new['until']) and not running(new, part, today) and (end < today or running(old, part, today)):
+            for n in range(1, 120):
+                if running(new, part, shift(today, n)):
+                    return shift(today, n)
+    return None
+
+
 def check(new, old, today):
     """Reasons not to use a new file. An empty list means it is fine."""
     bad = []
@@ -491,6 +507,10 @@ def main(argv):
             files = [(z, types, only) for name, url, types, only in SOURCES[key] for z in zips(name, url, opt['--from'])]
             new = system(key, files)
             old = json.load(open(path)) if os.path.exists(path) else None
+            first = begins(new, old, today)
+            if first:
+                print(f'{key}: its next timetable is out and starts on {first}. The present file stays until then.')
+                continue
             bad = check(new, old, today)
         except Exception as e:  # one railroad's trouble must not stop the others
             bad, new = [f'{type(e).__name__}: {e}'], None

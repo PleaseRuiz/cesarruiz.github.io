@@ -1,13 +1,12 @@
 // Lines side by side, checked on the real timetables' tracks by measuring what is drawn, not by looking inside bundles.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { SYSTEMS, line } from '../lib/look.js';
-import { system } from '../lib/engine.js';
+import { line } from '../lib/look.js';
+import { all as load } from './frozen.js';
 import { hav, measure, at, nearest } from '../lib/geo.js';
 import { bundles, gapAt, GAP } from '../lib/bundles.js';
 
-const all = SYSTEMS.map(l => system(l, JSON.parse(readFileSync(new URL(`../data/${l.key}.json`, import.meta.url)))));
+const all = load();
 const of = (...keys) => all.filter(s => keys.includes(s.key)), core = of('bart', 'caltrain', 'smart', 'amtrak'), rail = new Set(core.map(s => s.key));
 const map = bundles(all), get = (key, id) => map.lines.find(l => l.sys.key === key && l.id === id);
 const starts = new Map(map.lines.map(l => { let d = 0; return [l, l.pieces.map(p => { const from = d; d += measure(p.coords).len; return from; })]; }));
@@ -111,7 +110,7 @@ test('light rail never hides a railroad it runs with, as Muni does with BART on 
 });
 
 test('loading the railroads first and the rest later gives the same picture as loading all at once', () => {
-  const S = SYSTEMS.map(l => system(l, JSON.parse(readFileSync(new URL(`../data/${l.key}.json`, import.meta.url))))); bundles(S.slice(0, 4));
+  const S = load(); bundles(S.slice(0, 4));
   const later = bundles(S), flat = b => b.lines.map(l => [l.sys.key, l.id, l.pieces.map(p => p.side)]);
   assert.deepEqual(flat(later), flat(map)); assert.ok(later.lines.every(l => l.pieces.every(p => Math.abs(p.side) < 7)));
 });

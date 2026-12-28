@@ -17,3 +17,4 @@ jobs:
         with:
           persist-credentials: false
       - run: node --test trains/test/*.test.js
+      - run: python3 -I trains/test/refresh.py

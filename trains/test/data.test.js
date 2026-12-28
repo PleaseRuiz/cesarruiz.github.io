@@ -1,10 +1,10 @@
-// The timetable files themselves: whole, consistent, and on the map.
+// The timetable files themselves: whole, consistent, and on the map. TRAINS=vta checks only that one (the weekly refresh asks file by file).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { SYSTEMS } from '../lib/look.js';
 
-for (const { key } of SYSTEMS) test(`data/${key}.json holds together`, () => {
+for (const { key } of SYSTEMS.filter(s => !process.env.TRAINS || s.key === process.env.TRAINS)) test(`data/${key}.json holds together`, () => {
   const d = JSON.parse(fs.readFileSync(new URL(`../data/${key}.json`, import.meta.url)));
   assert.equal(d.key, key);
   for (const u of d.until) assert.match(u, /^20\d{6}$/);
@@ -29,6 +29,6 @@ for (const { key } of SYSTEMS) test(`data/${key}.json holds together`, () => {
   }
 });
 
-test('San Francisco\'s required notice is kept with its data', () => {
+if (!process.env.TRAINS || process.env.TRAINS === 'muni') test('San Francisco\'s required notice is kept with its data', () => {
   assert.match(JSON.parse(fs.readFileSync(new URL('../data/muni.json', import.meta.url))).note, /Reproduced with permission granted by the City and County of San Francisco/);
 });

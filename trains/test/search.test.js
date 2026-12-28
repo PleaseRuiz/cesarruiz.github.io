@@ -1,12 +1,10 @@
 // What people type, and the station they mean. Real station lists, no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { SYSTEMS } from '../lib/look.js';
-import { system } from '../lib/engine.js';
+import { all } from './frozen.js';
 import { search, words } from '../lib/search.js';
 
-const S = SYSTEMS.map(l => system(l, JSON.parse(readFileSync(new URL(`../data/${l.key}.json`, import.meta.url)))));
+const S = all();
 const first = (q, more) => { const r = search(S, q, more)[0]; return r ? `${r.sys.key} ${r.name}` : ''; };
 
 const MEANT = {

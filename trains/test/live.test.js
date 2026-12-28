@@ -2,8 +2,9 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { system, runsOn, out, apply, where } from '../lib/engine.js';
-import { SYSTEMS, line } from '../lib/look.js';
+import { runsOn, out, apply, where } from '../lib/engine.js';
+import { frozen } from './frozen.js';
+import { line } from '../lib/look.js';
 import { at as along, shift, nearest, RAD } from '../lib/geo.js';
 import { serviceDay, dayOf } from '../lib/time.js';
 import { bartBoard, parse, tripFeed, amtraker, vehicles, liveFeeds } from '../lib/live.js';
@@ -11,7 +12,7 @@ import { bartAlerts, clean, serviceAlerts, stationsIn } from '../lib/alerts.js';
 import relay, { Gate, sift } from '../relay/worker.js';
 
 const file = f => readFileSync(new URL(f, import.meta.url)), json = f => JSON.parse(file(f));
-const load = key => system(SYSTEMS.find(s => s.key === key), json(`../data/${key}.json`));
+const load = frozen;
 const rest = () => new Promise(setImmediate), clone = o => structuredClone(o);
 const moment = (ymd, h) => dayOf(ymd).zero + h * 3600;
 
@@ -94,6 +95,22 @@ for (const [key, h] of [['caltrain', 17.6], ['smart', 8], ['muni', 17], ['vta', 
   }
 });
 
+test('511, made up: at a dock, and where a boat passes the same water out and back, nobody is called late', () => {
+  for (const key of ['ferry', 'caltrain']) for (const out_ of [0, 1]) {
+    const sys = load(key); let n = 0;
+    for (let h = 6; h < 24; h += .25) {
+      const t = moment('20261229', h), list = made(sys, t, { late: 10 }).map((v, i) => ({ ...v, at: shift(v.at, out_ * (i % 2 ? 80 : -80), out_ * (i % 3 - 1) * 60) })); if (!list.length) continue;
+      sys.live = vehicles(sys)(parse(feed(t, list)), t); apply(sys);
+      for (const v of list) { const r = runsOn(sys, t).find(r => r.key === v.key); n++; assert.ok(r.live && Math.abs(r.late) < (out_ ? 300 : 120), `${v.key} at ${h}: ${r.late} s late`); }
+    }
+    assert.ok(n > 200, `${n}`);
+  }
+  const sys = load('caltrain'), read = vehicles(sys), t0 = moment('20261229', 17), r = out(runsOn(sys, t0), t0)[0], done = r.A[r.A.length - 1], end = along(r.track, r.pat.d[r.pat.d.length - 1]); let late;
+  for (const wait of [60, 126, 600]) { // a train that stays at its last station after the trip
+    const t = done + wait; sys.live = read(parse(feed(t, [{ id: 'CT:v', trip: 'CT:' + r.trip[0], route: 'CT:Local', at: end.p, bearing: undefined, time: t }])), t); apply(sys); late ??= r.late; assert.ok(r.live && r.late === late && late <= 60);
+  }
+});
+
 test('511, made up: vehicles without a trip id go to the right run or to none, one each, and stay there', () => {
   for (const [key, h] of [['caltrain', 17.6], ['muni', 17], ['vta', 17], ['smart', 8]]) {
     const sys = load(key), read = vehicles(sys), t = moment('20261222', h), a = made(sys, t, { ids: false }), one = read(parse(feed(t, a)), t);
@@ -144,10 +161,10 @@ test('with a relay: preferred, left when it fails, tried again later', async () 
   }, { relay: 'https://relay.test/', t: t0 });
   const [bart, muni, caltrain] = p.systems, state = k => p.feeds.status(k).state, running = s => out(runsOn(s, p.now()), p.now());
   await p.pass(5); assert.ok(p.asked.every(([, u]) => u.startsWith('https://relay.test/'))); assert.equal(p.feeds.status('muni').source, '511'); assert.equal(p.feeds.status('caltrain').source, '511');
-  assert.ok(running(caltrain).filter(r => r.live && r.report.at).length > 5); assert.ok(running(bart).filter(r => r.live).every(r => Math.abs(r.late - 90) < 5));
+  assert.ok(running(caltrain).filter(r => r.live && r.report.late !== undefined).length > 5); assert.ok(running(bart).filter(r => r.live).every(r => Math.abs(r.late - 90) < 5));
   up = false; await p.pass(120); assert.ok(p.asked.some(([, u]) => u.includes('api.bart.gov'))); assert.equal(state('bart'), 'live'); assert.ok(running(bart).some(r => r.live));
   await p.pass(300); assert.equal(state('muni'), 'timetable'); assert.equal(state('caltrain'), 'timetable'); assert.ok(!running(muni).some(r => r.live));
-  up = true; await p.pass(900); assert.equal(state('muni'), 'live'); assert.equal(state('caltrain'), 'live'); assert.ok(running(muni).some(r => r.live && r.report.at)); p.end();
+  up = true; await p.pass(900); assert.equal(state('muni'), 'live'); assert.equal(state('caltrain'), 'live'); assert.ok(running(muni).some(r => r.live && r.report.late !== undefined)); p.end();
 });
 
 // --- the relay

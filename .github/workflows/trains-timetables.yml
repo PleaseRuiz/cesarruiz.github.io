@@ -1,10 +1,10 @@
-# Once a week: fetch the railroads' current timetables and, if any changed and every check passes, save them to the site.
+# Once a week: fetch the railroads' current timetables, try each new one, and save the good ones to the site.
 # A railroad whose new file looks wrong keeps its old one, and this run is marked failed so that GitHub sends a notice.
 # To stop it: GitHub > Actions > Weekly timetable refresh > ... > Disable workflow.
 name: Weekly timetable refresh
 on:
   schedule:
-    - cron: '23 10 * * 2' # Tuesdays, 2:23 or 3:23 in the morning in California
+    - cron: '23 10 * * 1' # Mondays, 2:23 or 3:23 in the morning in California: most new timetables start on a weekend or a Monday
   workflow_dispatch:
 permissions:
   contents: write
@@ -19,7 +19,16 @@ jobs:
       - id: build
         run: python3 -I trains/tools/build_timetable.py
         continue-on-error: true
-      - run: node --test trains/test/*.test.js
+      - name: Try each new file with the page's own code, and put the old one back where it fails
+        id: try
+        run: |
+          for f in $(git diff --name-only -- trains/data); do
+            key=$(basename "$f" .json)
+            TRAINS=$key node --test trains/test/data.test.js trains/test/fresh.test.js && continue
+            echo "::error::$key: its new timetable fails the tests, so the old one stays"
+            git checkout -- "$f"
+            echo 'refused=yes' >> "$GITHUB_OUTPUT"
+          done
       - name: Save what changed
         id: save
         run: |
@@ -36,5 +45,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Report a railroad that could not be refreshed
-        if: steps.build.outcome == 'failure'
-        run: echo 'At least one timetable was not updated. See the build step above.' && exit 1
+        if: steps.build.outcome == 'failure' || steps.try.outputs.refused == 'yes'
+        run: echo 'At least one timetable was not updated. The steps above say which and why.' && exit 1
