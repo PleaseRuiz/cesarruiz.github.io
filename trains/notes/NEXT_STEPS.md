@@ -20,7 +20,6 @@ paths inside them need adjusting. `config.next.js` becomes `config.js` when the 
 timetable refresh, and the credits (San Francisco's notice is stored in `data/muni.json` and must be shown).
 
 ---
-
 # Bay Area trains: shared design for everyone building a part
 
 A static web page at `/trains/` on a personal site (GitHub Pages, no build step). It shows every train in the San Francisco Bay
@@ -63,7 +62,7 @@ Repo: `/home/user/cesarruiz.github.io` (work in `trains/`, called R below). Scra
 - `lib/engine.js`: `system(look,json)`, `runsOn(sys,t)`, `out(runs,t)`, `plan(run,report)`, `apply(sys)`, `next(run,t)`, `where(run,t)` (metres along the track), `speed(run,t)`, `departures(sys,station,t,n)`, `stale(sys,t)`.
 - `lib/look.js`: `SYSTEMS`, `ORDER`, `line(sys,routeIndex) -> {id,name,color,kind}`, `title(run)`, `subtitle(run)`, `vehicle(run) -> {style,cars,long,wide,tall}`.
 - `lib/sun.js`: `sun(t) -> {height,way}`, `darkness(t)` 0 day .. 1 night. `lib/clock.js`: `mapClock()` (real time or a chosen moment at any speed).
-- `config.js`: feed addresses. `data/<key>.json`: timetables, format documented at the top of `tools/build_timetable.py`.
+- `settings.js`: feed addresses and the relay's address (version 1's `config.js` stays until the new page replaces it; do not use it). `data/<key>.json`: timetables, format documented at the top of `tools/build_timetable.py`.
 - `map/packs.js` and `tools/pack.py`: tiles bundled into `.pack` files; `await packs(maplibregl, 'scenery/')` before making the map, then
   source addresses `bay://<set>/{z}/{x}/{y}`.
 
@@ -196,3 +195,13 @@ To show a chosen time, use the page's own clock or override `Date.now` with `add
 - `water.pkl` list of `(WKB, subtype, class)` for lon -123.1..-121.3, lat 36.88..38.7. `ov_p.pkl` place names with population. `S/work/ov.py`, `ov2.py`, `water.py` show how to
   fetch more (`v/bin/python -I work/ov2.py <theme> <out> " <west,south,east,north>"`, release 2026-12-16.0). `S/work/dem.py` fetches AWS terrain tiles
   (`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`); `S/work/relief.py` painted version 1's `relief.jpg`.
+
+## Working economically
+
+The project shares a small usage allowance. Without lowering the standard: plan first, then build in few, large steps; keep tool output short (numbers, not dumps);
+look at no more than about a dozen pictures, small ones until the end; read library source only where you must; start no helpers of your own.
+Put a working first version of your files in place early (within the first third of your effort) and improve it there, so nothing is lost if the run is cut
+short. Stop when the brief is met. An earlier run left rough experiments in S/<part>/ that you may reuse.
+
+A trap: `map.queryTerrainElevation()` gives heights relative to the ground at the map's centre. For absolute drawn heights use
+`map.terrain.getElevationForLngLatZoom(...)` (exaggeration included); a custom layer's matrix expects absolute drawn heights. Check it yourself.
