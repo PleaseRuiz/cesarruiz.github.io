@@ -14,7 +14,8 @@ Layers (Mapbox vector tiles, extent 4096, zooms 10 to 13; zoom 13 serves all clo
   park      polygons, kind: park, golf, reserve, cemetery (never overlapping each other or the water)
   air       polygons, kind: runway, taxiway, apron
   pier      polygons
-  road      lines, c: 1 motorway, 2 trunk, 3 primary, 4 secondary, 5 tertiary, 6 smaller streets; small ones first, ramps from zoom 12
+  road      lines, c: 1 motorway, 2 trunk, 3 primary, 4 secondary, 5 tertiary, 6 smaller streets; small ones first, ramps from zoom 12;
+            none on the water under the bridges of map/landmarks.js
   rail      lines: tracks in the open that no railroad in data/ runs on
   building  polygons, h: height in metres, b: where a part starts above the ground, w: 1 for one building in five, for lit windows;
             courtyards only where they are as large as a ball field
@@ -27,7 +28,7 @@ track that BART, Caltrain, SMART, Muni, VTA or the Capitol Corridor runs on in t
 Elsewhere only motorways, trunk and primary roads, water and large parks. Where no height is known it is estimated: 3.2 m a floor plus 1 m,
 or else 5 m for a house, 3 m for a garage or shed, 7 m for a building that covers more than 500 square metres.
 """
-import argparse, collections, gzip, hashlib, json, math, multiprocessing, os, pickle, struct, sys, time
+import argparse, collections, gzip, hashlib, json, math, multiprocessing, os, pickle, re, struct, sys, time
 import numpy as np, shapely
 import pyarrow.dataset as ds, pyarrow.fs as fs
 import shapely.ops
@@ -203,6 +204,14 @@ def railroads():
         used = {p['shape'] for p in s['patterns'] if s['key'] in RIDDEN or s['routes'][p['route']][2] == 'Capitol Corridor'}
         ridden += [line[i] for i in used]
     return flat(every), flat(ridden), flat([shapely.Point(p) for p in docks])
+
+
+def under_bridges(water):
+    """The water beneath the bridges that map/landmarks.js builds: a street drawn there would lie flat on the sea under its own bridge."""
+    text = open(os.path.join(HERE, '..', 'map', 'landmarks.js')).read()
+    decks = [shapely.LineString(json.loads(p)) for p in re.findall(r'path\((\[\[.*?\]\])\)', text)]
+    spans = shapely.buffer(flat(decks), 60 * METRE, cap_style='flat')
+    return shapely.union_all(areal(shapely.intersection(shapely.union_all(spans), water[shapely.intersects(water, shapely.union_all(spans))])))
 
 
 def guess(r, area):
@@ -510,6 +519,10 @@ def main():
 
     street, _ = ways(had('o_streets.pkl', 'streets', 'transportation/type=segment', ['geometry', 'class', 'subclass', 'road_flags'], (F('subtype') == 'road') & F('class').isin(list(KINDS))))
     line = np.array([l for l, _, _ in street], dtype=object)
+    spanned = under_bridges(water)
+    shapely.prepare(spanned)
+    over = shapely.intersects(spanned, line)
+    line[over] = shapely.difference(line[over], spanned)
     c = np.array([KINDS[k] for _, k, _ in street])
     ramp = np.array([r for _, _, r in street])
     shapely.prepare(near)
