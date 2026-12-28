@@ -71,14 +71,14 @@ function basis(sys, i, t, replay) {
 }
 
 /** place: { sys, i, others: [{ sys, i }] }; alerts: the notices about it; replay: the map shows another time than now. */
-export function stationCard({ sys, i, others }, { t, alerts, replay }) {
+export function stationCard({ sys, i, others }, { t, alerts, replay, share }) {
   const all = [{ sys, i }, ...others], parts = all.map(p => ({ ...p, groups: board(p.sys, p.i, t) }));
   return {
     style: '--c:var(--sign-band);--on:var(--sign-ink)', name: sys.stations[i][0], sub: [...new Set(all.map(p => calls(p.sys, p.i)))].filter(Boolean).join('; '),
     top: alerts.length > 0 && html`<ul class="warn">${alerts.map(a => html`<li><b>${a.kind === 'elevator' ? 'Elevator' : 'Notice'}${replay && ', right now'}</b><span>${a.kind === 'elevator' ? a.text || a.title : a.title}</span></li>`)}</ul>`,
     main: parts.map((p, n) => html`${(parts.length > 1 || basis(p.sys, p.i, t, replay)) && html`<h3 class="who">${p.sys.key === 'amtrak' ? 'Amtrak, Capitol Corridor' : p.sys.look.name}<small>${basis(p.sys, p.i, t, replay)}</small></h3>`}
       ${p.groups.length ? p.groups.map(g => html`${g.toward && html`<h4 class="side">Toward ${g.toward}</h4>`}<ul class="board">${g.rows.map(r => row(p.sys, r, t, n, replay))}</ul>`) : html`<p class="side">Nothing leaves here in the next day.</p>`}`),
-    foot: html`<button class="first" data-do="from" data-sys="${sys.key}" data-i="${i}">Trip from here</button><button data-do="to" data-sys="${sys.key}" data-i="${i}">Trip to here</button>`,
+    foot: html`<button class="first" data-do="from" data-sys="${sys.key}" data-i="${i}">Trip from here</button><button data-do="to" data-sys="${sys.key}" data-i="${i}">Trip to here</button>${share && html`<button class="share" data-do="share">Share</button>`}`,
     extra: 240,
   };
 }

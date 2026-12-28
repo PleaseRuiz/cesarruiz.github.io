@@ -15,7 +15,7 @@ export function finder({ input, list, options, opened = () => {}, closed = () =>
   };
   const point = () => { for (const li of list.children) mark(li, 'aria-selected', +li.dataset.n === at); if (at < 0) input.removeAttribute('aria-activedescendant'); else { mark(input, 'aria-activedescendant', `${list.id}-${at}`); list.children[at]?.scrollIntoView({ block: 'nearest' }); } };
   const set = on => { if (on === open) return; open = on; list.hidden = !on; mark(input, 'aria-expanded', on); on ? opened() : closed(); };
-  const take = n => { const f = found[n]; if (!f) return; if (!f.stays) set(false); f.go(); };
+  const take = n => { const f = found[n]; if (!f) return; set(false); f.go(); };
   for (const [k, v] of Object.entries({ role: 'combobox', 'aria-expanded': false, 'aria-controls': list.id, 'aria-autocomplete': 'list', autocomplete: 'off', autocapitalize: 'off', spellcheck: false })) mark(input, k, v);
   list.setAttribute('role', 'listbox'); list.hidden = true;
   // The Tab key only passes through: the list would cover what comes next. It opens by a tap, by typing or by an arrow key.
@@ -29,8 +29,11 @@ export function finder({ input, list, options, opened = () => {}, closed = () =>
   });
   list.addEventListener('pointerdown', e => e.preventDefault()); // the field keeps the focus, so the list stays until the tap is done
   list.addEventListener('click', e => { const li = e.target.closest('[data-n]'); if (li) take(+li.dataset.n); });
-  return { close: () => set(false), start, refresh: () => open && show(), get open() { return open; } };
+  return { close: () => set(false), start, refresh: () => open && show() };
 }
 
-/** Stations that fit the text, as options. */
-export const stations = (systems, text, near, go, max = 7) => search(systems, text, { near, max }).map(r => ({ body: place(r), go: () => go(r) }));
+/** Stations that fit the text, as options. first: places to offer before all others, as { sys, i, others }; not(place): leave it out. */
+export function stations(systems, text, near, go, max = 7, { first = [], not = () => false } = {}) {
+  const has = (p, r) => [p, ...p.others].some(o => o.sys === r.sys && o.i === r.i);
+  return [...first, ...search(systems, text, { near, max: max + 1 }).filter(r => !first.some(p => has(p, r)))].filter(r => !not(r)).slice(0, max).map(r => ({ body: place(r), go: () => go(r) }));
+}

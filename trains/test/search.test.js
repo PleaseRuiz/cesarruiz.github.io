@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { all } from './frozen.js';
+import { stations as offers } from '../ui/find.js';
 import { search, words } from '../lib/search.js';
 
 const S = all();
@@ -43,4 +44,11 @@ test('odd input is harmless, and answers come at once', () => {
   for (const q of ['', '   ', '???', '<b>', '\\', '(', 'x'.repeat(500), '1', 'é', '🚆']) assert.ok(Array.isArray(search(S, q)));
   assert.deepEqual(words('Embarcádero & Saint Twenty-Second Street'), ['embarcadero', 'st', '22nd', 'st']);
   const list = Object.keys(MEANT), t = performance.now(); for (const q of list) search(S, q); const ms = (performance.now() - t) / list.length; assert.ok(ms < 15, `${ms} ms each`);
+});
+
+test('with nothing typed, the stations opened last come first, each once, and the other end of the trip is left out', () => {
+  const systems = all(), at = (key, name) => { const [r] = search(systems, name, { max: 9 }).filter(r => r.sys.key === key); return r; }, millbrae = at('bart', 'Millbrae'), diridon = at('caltrain', 'San Jose Diridon'), took = [];
+  const list = o => { took.length = 0; for (const x of offers(systems, '', [-122.387, 37.6], r => took.push(r.name || r.sys.stations[r.i][0]), 5, o)) x.go(); return [...took]; };
+  const plain = list({}), first = list({ first: [diridon, millbrae] }); assert.equal(plain[0], 'Millbrae'); assert.deepEqual(first.slice(0, 2), ['San Jose Diridon', 'Millbrae']);
+  assert.equal(first.length, 5); assert.equal(new Set(first).size, 5); assert.ok(!list({ first: [diridon, millbrae], not: r => r.sys === millbrae.sys && r.i === millbrae.i }).includes('Millbrae'));
 });

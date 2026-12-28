@@ -6,13 +6,15 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), mix = (a, b, f) => a + (
 const near = (a, b, dt, slow) => mix(a, b, 1 - Math.exp(-dt / slow)); // closes most of the gap in `slow` seconds
 const turn = (a, b) => ((b - a) % 360 + 540) % 360 - 180; // degrees from one heading to another, the short way
 const scale = (p, zoom) => 78271.517 * Math.cos(p[1] * RAD) / 2 ** zoom; // metres in a pixel
+/** Would anybody see the camera go from a to b? */
+const moved = (a, b) => Math.abs(b.zoom - a.zoom) > 5e-4 || Math.abs(turn(a.bearing, b.bearing)) > .01 || Math.abs(b.pitch - a.pitch) > .01 || Math.abs(b.elevation - a.elevation) > .05 || hav(a.center, b.center) > .05 * scale(b.center, b.zoom);
 
 /**
  * spot(run) -> { p, d } | null: where the train is drawn and how far along its track (trainsLayer's). height(lngLat): ground in drawn metres.
- * dragged(): the visitor took hold of the map, the ride is over. done(run): the train has finished. still: no flights and no turning.
+ * dragged(): the visitor took hold of the map, the ride is over (run still says which one it was). done(run): the train has finished. still: no flights and no turning.
  */
 export function rider({ map, spot, height, still = false, dragged = () => {}, done = () => {} }) {
-  let run = null, cam = null, flight = null, last = 0, seen = null, far = 1, ended = false;
+  let run = null, cam = null, flight = null, told = null, last = 0, seen = null, far = 1, ended = false;
   const box = map.getCanvasContainer(), hands = ['dragPan', 'dragRotate', 'scrollZoom', 'touchZoomRotate', 'touchPitch', 'doubleClickZoom', 'boxZoom', 'keyboard'], were = new Map(), fingers = new Map();
 
   /** The view this train asks for, given its speed on the screen (metres a second, times the speed of the clock). */
@@ -53,7 +55,7 @@ export function rider({ map, spot, height, still = false, dragged = () => {}, do
   function move(e) {
     const f = fingers.get(e.pointerId); if (!f) return;
     if (fingers.size === 2) { const old = span(); f[0] = e.clientX; f[1] = e.clientY; far = clamp(far * old / span(), .4, 12); f[2] = Infinity; return; }
-    f[0] = e.clientX; f[1] = e.clientY; if (f[2] < Infinity && Math.hypot(f[0] - f[2], f[1] - f[3]) > 14) { api.stop(); dragged(); }
+    f[0] = e.clientX; f[1] = e.clientY; if (f[2] < Infinity && Math.hypot(f[0] - f[2], f[1] - f[3]) > 14) { dragged(); api.stop(); }
   }
   function up(e) { fingers.delete(e.pointerId); for (const f of fingers.values()) f[2] = Infinity; } // the second finger of a pinch is no drag
   const ears = [['wheel', wheel, { passive: false }], ['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up]];
@@ -68,7 +70,7 @@ export function rider({ map, spot, height, still = false, dragged = () => {}, do
         for (const [name, f, how] of ears) box.addEventListener(name, f, how);
         map.getCanvas().style.touchAction = 'none'; map.stop(); map.setCenterClampedToGround(false);
       }
-      run = r; cam = flight = seen = null; ended = false; far = 1; last = 0;
+      run = r; cam = flight = seen = told = null; ended = false; far = 1; last = 0;
     },
     stop() {
       if (!run) return; run = null; fingers.clear();
@@ -94,7 +96,7 @@ export function rider({ map, spot, height, still = false, dragged = () => {}, do
         c = { center: [mix(f.center[0], c.center[0], u), mix(f.center[1], c.center[1], u)], zoom: mix(f.zoom, c.zoom, k) - flight.hop * Math.sin(Math.PI * x) ** 2, bearing: f.bearing + turn(f.bearing, c.bearing) * k, pitch: mix(f.pitch, c.pitch, k), elevation: mix(f.elevation, c.elevation, k) };
         if (x === 1) flight = null;
       }
-      map.jumpTo(c);
+      if (!told || moved(told, c)) { told = c; map.jumpTo(c); } // while the train stands still so does the picture, and the phone rests
     },
   };
   return api;

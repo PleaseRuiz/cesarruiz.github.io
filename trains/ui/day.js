@@ -20,7 +20,7 @@ export function dayStrip({ root, clock, moved }) {
     });
   }
 
-  const go_ = t => { clock.set(t); clock.play(held ? 0 : pace); moved(); };
+  const drag = t => { clock.set(t); clock.play(0); moved(); }; // time stands still under the finger
   const press = {
     live() { clock.goLive(); pace = 1; }, play() { clock.play(clock.speed ? 0 : pace); },
     before: () => shiftDay(1), after: () => shiftDay(-1),
@@ -32,8 +32,8 @@ export function dayStrip({ root, clock, moved }) {
     moved();
   });
   const at = e => { const r = ribbon.getBoundingClientRect(); return strip(held.t).from + Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * LONG / 60) * 60; };
-  ribbon.addEventListener('pointerdown', e => { if (e.button) return; ribbon.setPointerCapture(e.pointerId); held = { t: clock.now(), speed: clock.speed }; go_(at(e)); });
-  ribbon.addEventListener('pointermove', e => { if (held) go_(at(e)); });
+  ribbon.addEventListener('pointerdown', e => { if (e.button) return; ribbon.setPointerCapture(e.pointerId); held = { t: clock.now(), speed: clock.speed }; drag(at(e)); });
+  ribbon.addEventListener('pointermove', e => { if (held) drag(at(e)); });
   const drop = () => { if (!held) return; const { speed } = held; held = null; clock.play(speed); moved(); }; ribbon.addEventListener('pointerup', drop); ribbon.addEventListener('pointercancel', drop);
   ribbon.addEventListener('keydown', e => {
     const by = { ArrowLeft: -300, ArrowRight: 300, ArrowDown: -300, ArrowUp: 300, PageDown: -3600, PageUp: 3600 }[e.key], t = clock.now(), { from, to } = strip(t), speed = clock.speed;

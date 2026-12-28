@@ -417,8 +417,11 @@ def join(folder):
     """pack.write makes one pack for each tile of zoom SPLIT; most hold little. Put neighbors together in one file, so that the page asks for few."""
     path = os.path.join(folder, 'index.json')
     packs = json.load(open(path))['detail']['packs']
-    held, joined_ = {}, {'o': packs.pop('o')}
+    held, joined_ = {}, {}
     for key, (file, size) in packs.items():
+        if not key.startswith(f'{SPLIT}/'):  # streets from afar, a small file for each square of the first zoom
+            joined_[key] = [file, size]
+            continue
         data = open(os.path.join(folder, file), 'rb').read()
         n = struct.unpack('<I', data[4:8])[0]
         held[tuple(map(int, key.split('/')[1:]))] = json.loads(data[8:8 + n]), data[8 + n:]
@@ -455,7 +458,7 @@ def join(folder):
     index['detail']['packs'] = joined_
     json.dump(index, open(path, 'w'), separators=(',', ':'), sort_keys=True)
     files = {f: n for f, n in joined_.values()}
-    say(f'{len(files)} packs, {sum(files.values()) / 1e6:.2f} MB, largest {max(files.values()) / 1e3:.0f} KB, middle {sorted(files.values())[len(files) // 2] / 1e3:.0f} KB, overview {joined_["o"][1] / 1e3:.0f} KB')
+    say(f'{len(files)} packs, {sum(files.values()) / 1e6:.2f} MB, largest {max(files.values()) / 1e3:.0f} KB, middle {sorted(files.values())[len(files) // 2] / 1e3:.0f} KB')
 
 
 def say(*a):
@@ -567,7 +570,7 @@ def main():
     xs, ys = zip(*tasks)
     bounds = [round(v, 5) for v in (lon(min(xs)), lat(max(ys) + 1), lon(max(xs) + 1), lat(min(ys)))]
     say(f'{len(made)} tiles')
-    pack.write(args.out, 'detail', made, split=SPLIT, type='vector', tileSize=512, gzip=True, bounds=bounds, attribution='Overture Maps Foundation, OpenStreetMap contributors')
+    pack.write(args.out, 'detail', made, cuts=[ZOOMS[0], SPLIT], type='vector', tileSize=512, gzip=True, bounds=bounds, attribution='Overture Maps Foundation, OpenStreetMap contributors')
     join(args.out)
     names = ['water', 'park', 'air', 'pier', 'road', 'rail', 'building']
     print('KB'.rjust(6), *(n.rjust(9) for n in names))

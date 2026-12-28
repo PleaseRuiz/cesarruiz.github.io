@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { runsOn, out, plan, apply } from '../lib/engine.js';
 import { dayOf } from '../lib/time.js';
 import { all } from './frozen.js';
@@ -22,12 +23,22 @@ test('the page announces every module it will need, so that they load at once', 
   assert.deepEqual([...text('index.html').matchAll(/rel="modulepreload" href="([^"]+)"/g)].map(m => m[1]).sort(), [...need].sort());
 });
 
-test('every file and every button the page names exists', () => {
-  const page = text('index.html'), app = text('app.js'), ui = ['train', 'station', 'trip', 'notices', 'bar', 'plate'].map(f => text(`ui/${f}.js`)).join('');
-  for (const [, p] of page.matchAll(/(?:href|src)="(?!http)([^"]+)"/g)) assert.ok(existsSync(file(p)), p);
-  const known = app.slice(app.indexOf('const press = {'), app.indexOf("document.addEventListener('click'"));
-  for (const [, name] of (page + ui).matchAll(/data-do="(\w+)"/g)) assert.match(known, new RegExp(`\\b${name}\\b`), name);
+test('the scripts no other test loads are at least written correctly', () => {
+  for (const p of ['app.js', 'sw.js', 'settings.js', 'relay/worker.js']) { const { status, stderr } = spawnSync(process.execPath, ['--input-type=module', '--check', '-'], { input: text(p), encoding: 'utf8' }); assert.equal(status, 0, `${p}: ${stderr}`); }
 });
+
+test('every file and every button the page names exists', () => {
+  const page = text('index.html'), app = text('app.js'), ui = readdirSync(file('ui/')).map(f => text(`ui/${f}`)).join('');
+  for (const [, p] of page.matchAll(/(?:href|src)="(?!http)([^"]+)"/g)) assert.ok(existsSync(file(p)), p);
+  const from = app.indexOf('const press = {') + 'const press = {'.length, known = new Set(keys(app.slice(from, app.indexOf("document.addEventListener('click'")))), used = new Set([...(page + ui).matchAll(/data-do="(\w+)"/g)].map(m => m[1]));
+  for (const name of used) assert.ok(known.has(name), `nothing happens on ${name}`); for (const name of known) assert.ok(used.has(name) || name === 'last', `no button for ${name}`);
+});
+/** The names an object defines, not the words inside its functions. text: from after its opening brace. */
+function keys(text) {
+  const flat = text.replace(/\/\/.*$/gm, '').replace(/`(?:\\.|\$\{[^}]*\}|[^`])*`|'(?:\\.|[^'])*'/g, '0'); let depth = 0, out = '';
+  for (const c of flat) { if ('({['.includes(c)) depth++; else if (')}]'.includes(c)) { if (!depth--) break; } else if (!depth) out += c; }
+  return out.split(',').map(s => /^\s*(?:get |async )?(\w+)/.exec(s)?.[1]).filter(Boolean);
+}
 
 test('text from outside is escaped', () => {
   assert.equal(String(html`<b>${'<i>&"'}</b>${[html`<u>${1}</u>`, null, false]}`), '<b>&lt;i&gt;&amp;&quot;</b><u>1</u>');

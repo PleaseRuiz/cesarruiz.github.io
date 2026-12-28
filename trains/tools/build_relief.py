@@ -32,7 +32,8 @@ FULL = (-123.8, 36.1, -120.4, 39.4)   # where water, land cover and streets are 
 FAR = (-135, 31.9, -112.5, 49)        # what the tiles at zoom 5 reach
 SKY = (-134.9, 21.5, -90.1, 66.4)     # one or two very coarse tiles that carry on to the horizon
 AREA = {3: SKY, 4: FAR, 5: WIDE, 6: WIDE, 7: HILLS, 8: NEAR, 9: CORE, 10: CORE}  # zoom of a 512 px picture tile: the area it covers
-SPLIT = 9
+CUTS = [8, 9, 10]                      # each tile the opening view may need is a file of its own; heights of zoom 11 lie with those of zoom 10 (pack.py)
+REGION = 9                             # zoom of the squares within which all pictures get the same quality
 PAD = 128
 f32 = np.float32
 
@@ -373,18 +374,18 @@ def dem_tiles(s):
 
 
 def fit(tiles, quality, limits):
-    """Compress picture tiles pack by pack, giving up a little quality where a pack would be too big; the far country, seen through haze, gives up most."""
-    packs, out = {}, {}
+    """Compress picture tiles region by region, giving up a little quality where one would be too big; the far country, seen through haze, gives up most."""
+    regions, out = {}, {}
     for z, x, y in tiles:
-        packs.setdefault((z >= SPLIT) and (x >> z - SPLIT, y >> z - SPLIT), []).append((z, x, y))
-    for key, zxy in packs.items():
+        regions.setdefault((z >= REGION) and (x >> z - REGION, y >> z - REGION), []).append((z, x, y))
+    for key, zxy in regions.items():
         q = quality
         while True:
             with ThreadPoolExecutor(4) as p:
                 got = dict(zip(zxy, p.map(lambda k: webp(tiles[k], q - 15 * (k[0] < 7)), zxy)))
             if sum(map(len, got.values())) <= limits[bool(key)] or q <= 30: break
             q -= 4
-        if q < quality: say('  pack', key or 'overview', 'at quality', q)
+        if q < quality: say('  region', key or 'overview', 'at quality', q)
         out.update(got)
     return out
 
@@ -415,10 +416,10 @@ if __name__ == '__main__':
         if 'dem' in only and z > 4:
             dem.update(dem_tiles(s))
         say('zoom', z, s.g.nx, 'x', s.g.ny, 'tiles')
-    facts = dict(split=SPLIT, bounds=SKY)
+    facts = dict(cuts=CUTS, bounds=SKY)
     if day:
         say('relief', pack.write(args.out, 'relief', fit(day, 86, (340e3, 440e3)), type='raster', tileSize=512, **facts) // 1000, 'KB')
     if night:
         say('night', pack.write(args.out, 'night', fit(night, 84, (340e3, 440e3)), type='raster', tileSize=512, **facts) // 1000, 'KB')
     if dem:
-        say('dem', pack.write(args.out, 'dem', dem, type='raster-dem', tileSize=256, encoding='terrarium', split=SPLIT, bounds=HILLS) // 1000, 'KB')
+        say('dem', pack.write(args.out, 'dem', dem, type='raster-dem', tileSize=256, encoding='terrarium', cuts=CUTS, bounds=HILLS) // 1000, 'KB')

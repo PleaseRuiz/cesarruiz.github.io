@@ -51,14 +51,14 @@ function lay(bundle, sys) {
     return { p: a.p, turn: Math.atan2(a.e, a.n) * 180 / Math.PI, low, high, light: Math.min(...all.map(b => b.light)), lines: all.length };
   });
 }
-const laid = new WeakMap(); // system -> its markers, for the bundle they were made for
+const laid = new WeakMap(); // system -> its markers, for the lines they were made for: when another railroad arrives, all may move over
 
-/** All stations of the systems given: { sys, i, name, rank, p, turn, low, high, light, hub, lead }. hub: a place to change. lead: the one that carries the name for several at one place. */
 /** A station's name on the map. This one's own would be read as the city's. */
 const called = (sys, s) => sys.key === 'caltrain' && s[0] === 'San Francisco' ? 'San Francisco Caltrain' : s[0];
+/** All stations of the systems given: { sys, i, name, rank, p, turn, low, high, light, hub, lead }. hub: a place to change. lead: the one that carries the name for several at one place. */
 export function stations(bundle, systems) {
   const list = systems.flatMap(sys => {
-    if (laid.get(sys)?.bundle !== bundle) laid.set(sys, { bundle, marks: lay(bundle, sys) });
+    if (laid.get(sys)?.lines !== bundle.lines) laid.set(sys, { lines: bundle.lines, marks: lay(bundle, sys) });
     return sys.stations.map((s, i) => ({ sys, i, name: called(sys, s), longer: called(sys, s) !== s[0], rank: s[4], ...(laid.get(sys).marks[i] || { p: [s[1], s[2]], turn: 0, low: 0, high: 0, light: 0, lines: 0 }) })).filter(s => s.lines);
   });
   const same = name => name.toLowerCase().replace(/\b(station|transit center|downtown|ferry terminal|terminal|bart|caltrain)\b|[^a-z0-9 &]/g, '').trim();

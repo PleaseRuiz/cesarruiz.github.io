@@ -19,7 +19,7 @@ export async function packs(maplibregl, base) {
   /** One tile's bytes, or null where the map has nothing there. */
   async function tile(set, z, x, y) {
     const s = index[set]; if (!s) return null;
-    const pack = s.packs[z < s.split ? 'o' : `${s.split}/${x >> z - s.split}/${y >> z - s.split}`]; if (!pack) return null;
+    const cut = s.cuts.findLast(c => c <= z), pack = s.packs[cut ? `${cut}/${x >> z - cut}/${y >> z - cut}` : 'o']; if (!pack) return null;
     const { b, start, head } = await load(pack), spot = head[`${z}/${x}/${y}`];
     return spot ? b.slice(start + spot[0], start + spot[0] + spot[1]) : null;
   }

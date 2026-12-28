@@ -21,7 +21,7 @@ export const called = run => `${title(run)}, ${subtitle(run)}`;
 export const inWords = (run, t, replay) => { const d = doing(run, t), { lead, rest } = truth(run, t, replay); return `${called(run)}. ${d.what} ${d.name}${d.at === null || d.stands ? '' : ' ' + spoken(d.at, t)}. ${lead} ${rest}`; };
 
 /** out: it is on the map now, so one can ride along. */
-export function trainCard(run, { t, replay, out }) {
+export function trainCard(run, { t, replay, out, share }) {
   const { color } = line(run.sys, run.pat.route), d = doing(run, t), { lead, rest } = truth(run, t, replay), { cars } = run.report || {}, { on, noentry, noexit } = run.pat, last = run.D.length - 1, off = run.cancelled;
   const gone = i => !off && t >= (i < last || on ? run.D[i] : run.A[i]), only = i => noentry?.includes(i) ? 'only to get off' : noexit?.includes(i) ? 'only to get on' : '', at = i => bare(i ? run.A[i] : run.D[0]);
   return {
@@ -30,7 +30,7 @@ export function trainCard(run, { t, replay, out }) {
       <p class="truth">${glyph(color, run.live)}<span><b>${lead}</b> ${rest}</span></p>`,
     main: html`<ol class="stops" data-roving>${run.pat.stops.map((s, i) => html`<li class="${gone(i) ? 'gone' : i === d.k && !off ? 'soon' : ''}"><button data-do="station" data-sys="${run.sys.key}" data-i="${s}" data-id="s${i}" tabindex="${i === d.k ? 0 : -1}"><span>${named(run, i)}${only(i) && html` <small>${only(i)}</small>`}</span><time>${off ? html`<s>${at(i)}</s>` : at(i)}</time></button></li>`)}
       ${on && html`<li class="on">Goes on to ${on}</li>`}<span class="here"${off ? html` hidden` : ''}>${glyph(color, run.live)}</span></ol>`,
-    foot: out && html`<button class="first" data-do="ride">Ride along</button><button data-do="zoom">Zoom to</button>`,
+    foot: (out || share) && html`${out && html`<button class="first" data-do="ride">Ride along</button><button data-do="zoom">Zoom to</button>`}${share && html`<button class="share" data-do="share">Share</button>`}`,
     extra: 0,
   };
 }

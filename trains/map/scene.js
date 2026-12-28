@@ -98,7 +98,7 @@ const labels = [
 
 // --- room for the landmarks --------------------------------------------------------------------------------------------------
 /** A tile of buildings (Mapbox vector tile) without the blocks that stand where a landmark has its own model. spots: [x, y, radius] in tile units. */
-function cleared(bytes, spots) {
+export function cleared(bytes, spots) {
   const next = o => { let v = 0, k = 1, c; do { c = o.b[o.i++]; v += (c & 127) * k; k *= 128; } while (c > 127); return v; }, put = (out, v) => { while (v > 127) { out.push(v % 128 | 128); v = Math.floor(v / 128); } out.push(v); };
   /** Goes through the fields of a message; change(field, bytes) gives back other bytes, or null to leave the field out. */
   const edit = (b, change) => {
@@ -145,11 +145,11 @@ function clearing(index, clear) {
 // --- the scene -------------------------------------------------------------------------------------------------------------
 // What the opening view has to hold: the Bay from San Rafael and Antioch to San Jose and the ocean. The lines to Sonoma, Sacramento and Gilroy run off its edges.
 const REACH = [[-122.6, 38.1], [-121.8, 38.03], [-121.8, 37.25], [-122.56, 37.76], [-122.5, 37.45]];
-const TALL = [[-122.6, 38.02], [-121.94, 37.92], [-121.66, 37.25], [-122.59, 37.76]]; // on a phone, narrower, with room for the names of San Francisco and Walnut Creek
+const TALL = [[-122.6, 38.02], [-121.94, 37.92], [-121.66, 37.25], [-122.62, 37.765]]; // on a phone, narrower, with room for the names of San Francisco and Walnut Creek
 const FLAT = [[-122.75, 38.46], [-121.76, 38.02], [-121.75, 37.2], [-122.56, 37.76], [-122.5, 37.45]]; // on a phone held sideways
 
-/** missed(): some picture of the land did not arrive. */
-export async function makeScene(container, { base = 'scenery/', still = false, narrow = false, terrain = true, missed = () => {} } = {}) {
+/** dark: 0 day to 1 night, as it is now; missed(): some picture of the land did not arrive. */
+export async function makeScene(container, { base = 'scenery/', still = false, narrow = false, terrain = true, dark = 0, missed = () => {} } = {}) {
   const table = name => json(base + name, { idle: 10, waits: [1] }).catch(() => []);
   const [index, towns, clear] = await Promise.all([packs(maplibregl, base).catch(() => { missed(); return {}; }), table('places.json'), table('clear.json'), Promise.race([fonts().catch(() => {}), new Promise(r => setTimeout(r, 4000))])]);
   const sources = { tracks: { type: 'geojson', data: EMPTY, maxzoom: 15, tolerance: .15 } };
@@ -158,33 +158,33 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
   if (sources.detail && clear.length) { clearing(index, clear); sources.detail.tiles = ['city://{z}/{x}/{y}']; }
   const layers = [
     { id: 'sea', type: 'background', hue: { 'background-color': ['#4698b5', '#081420'] } },
-    { id: 'relief', source: 'relief', type: 'raster', paint: { 'raster-fade-duration': still ? 0 : 200 } },
-    { id: 'night', source: 'night', type: 'raster', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-brightness-max': byZoom([[10, 1], [11, .86], [12, .55], [13, .3], [15, .2]]), 'raster-saturation': byZoom([[11.5, 0], [13.5, -.7]]) }, hue: { 'raster-opacity': [0, 1] } },
+    { id: 'relief', source: 'relief', type: 'raster', layout: { visibility: dark > .99 && index.night ? 'none' : 'visible' }, paint: { 'raster-fade-duration': still ? 0 : 200 } },
+    { id: 'night', source: 'night', type: 'raster', layout: { visibility: dark > .01 ? 'visible' : 'none' }, paint: { 'raster-fade-duration': 0, 'raster-brightness-max': byZoom([[10, 1], [11, .86], [12, .55], [13, .3], [15, .2]]), 'raster-saturation': byZoom([[11.5, 0], [13.5, -.7]]) }, hue: { 'raster-opacity': [0, 1] } },
     ...ground, ...railroads, ...buildings, ...stops, ...chosen, ...labels,
   ].filter(l => !l.source || sources[l.source]);
   const hues = layers.flatMap(({ id, hue = {} }) => Object.entries(hue).map(([prop, v]) => [id, prop, v]));
   const hilly = !!sources.dem;
-  let hour = 0, level = terrain ? 2 : 1, bundle = null, systems = [], shown = null, list = [], picked = null;
+  let hour = dark, level = terrain ? 2 : 1, bundle = null, systems = [], shown = null, list = [], dimmed = false;
 
   const map = new maplibregl.Map({
     container, attributionControl: false, center: [-122.25, 37.8], zoom: 8.6, pitch: 50, bearing: 0, minZoom: ZOOM[0], maxZoom: ZOOM[1], maxPitch: 78, renderWorldCopies: false, fadeDuration: still ? 0 : 200,
     pixelRatio: Math.min(devicePixelRatio || 1, 2), canvasContextAttributes: { antialias: true },
     transformConstrain: (p, z) => ({ center: new maplibregl.LngLat(clamp(p.lng, BOX[0], BOX[2]), clamp(p.lat, BOX[1], BOX[3])), zoom: clamp(z ?? 0, ...ZOOM) }),
-    style: { version: 8, sources, transition: { duration: 0, delay: 0 }, sky: { ...all(SKY, 0), 'atmosphere-blend': 0 }, light: sunlight(0), ...(terrain && hilly && { terrain: { source: 'dem', exaggeration: RISE } }),
-      layers: layers.map(({ hue, ...l }) => ({ ...l, paint: { ...l.paint, ...all(hue || {}, 0) } })) },
+    style: { version: 8, sources, transition: { duration: 0, delay: 0 }, sky: { ...all(SKY, dark), 'atmosphere-blend': 0 }, light: sunlight(dark), ...(terrain && hilly && { terrain: { source: 'dem', exaggeration: RISE } }),
+      layers: layers.map(({ hue, ...l }) => ({ ...l, paint: { ...l.paint, ...all(hue || {}, dark) } })) },
   });
   await new Promise(r => map.once('style.load', r));
   map.on('styleimagemissing', e => { const n = /^mark-([\d.]+)$/.exec(e.id); if (n) map.addImage(e.id, marker(+n[1]), { sdf: true, pixelRatio: 2 }); }); // station markers, made when first asked for
   map.on('error', e => { if (e.sourceId || e.tile) missed(); else console.error(e.error); }); // a picture that does not arrive leaves the coarser one in its place, if there is one
 
-  // Lines on hills are painted into pictures of the ground, which MapLibre keeps while the zoom changes: the lines would then stand beside their trains. Paint them afresh every so often.
-  let painted = 0;
-  const repaint = () => { painted = map.getZoom(); if (map.terrain) { map.terrain.tileManager.freeRtt(); map.triggerRepaint(); } };
+  // Lines on hills are painted into pictures of the ground, which MapLibre keeps while the zoom changes: the lines would then stand beside their trains. Paint them afresh every so often, though not at every step of a fast flight, when nobody could tell and the phone has enough to do.
+  let painted = 0, last = 0;
+  const repaint = () => { painted = map.getZoom(); last = performance.now(); if (map.terrain) { map.terrain.tileManager.freeRtt(); map.triggerRepaint(); } };
   let rest = 0; // while the camera rides along with a train every picture ends a zoom, so the last touch waits for a pause
-  map.on('zoom', () => { if (Math.abs(map.getZoom() - painted) > .08) repaint(); });
+  map.on('zoom', () => { if (Math.abs(map.getZoom() - painted) > .08 && performance.now() - last > 100) repaint(); });
   map.on('zoomend', () => { clearTimeout(rest); rest = setTimeout(() => { if (Math.abs(map.getZoom() - painted) > .004) repaint(); }, 100); });
-  // The relief is not drawn under the finished night picture, once that has arrived.
-  const cover = () => { if (map.getLayer('relief') && map.getLayer('night')) { const hide = hour > .99 && map.isSourceLoaded('night'); if ((map.getLayoutProperty('relief', 'visibility') === 'none') !== hide) map.setLayoutProperty('relief', 'visibility', hide ? 'none' : 'visible'); } };
+  // At night the relief is not drawn and not fetched. At dusk it stays until the night picture has arrived, and once it is gone it does not come back while that picture loads somewhere else.
+  const cover = () => { if (map.getLayer('relief') && map.getLayer('night')) { const hidden = map.getLayoutProperty('relief', 'visibility') === 'none', hide = hour > .99 && (hidden || map.isSourceLoaded('night')); if (hidden !== hide) map.setLayoutProperty('relief', 'visibility', hide ? 'none' : 'visible'); } };
   map.on('sourcedata', e => { if (e.sourceId === 'night' && hour > .99) cover(); });
   let turned = false;
   map.on('rotateend', () => { const t = Math.abs(Math.sin(map.getBearing() * Math.PI / 180)) > .75; if (t !== turned) { turned = t; map.setLayoutProperty('names-station', 'text-variable-anchor-offset', anchors(t)); } });
@@ -198,15 +198,12 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
     fill('tracks', bundle ? tracks(bundle, now) : EMPTY); fill('stations', markers(list)); fill('names', names(list)); fill('places', places(towns, list));
   }
 
-  /** What stands out: everything (null), nothing ('none', while a trip is shown), or one system or line. */
-  function focus(on, ends = []) {
+  /** While a trip is shown everything else steps back. ends: the names the trip shows itself. */
+  function focus(trip, ends = []) {
     if (gone) return;
-    const lit = !on || (on === 'none' ? false : on.id ? ['all', ['==', ['get', 'k'], on.sys.key], ['==', ['get', 'id'], on.id]] : ['==', ['get', 'k'], on.sys.key]);
-    for (const [id, own, dim] of [['tracks', 'day', 'dimDay'], ['tracks-night', 'night', 'dimNight']]) map.setPaintProperty(id, 'line-color', lit === true ? ['get', own] : lit ? ['case', lit, ['get', own], ['get', dim]] : ['get', dim]);
-    map.setFilter('casing', lit === true ? land : ['all', land, lit]);
-    map.setPaintProperty('stations', 'icon-opacity', on === 'none' ? .35 : on ? ['case', ['==', ['get', 'k'], on.sys.key], 1, .35] : 1);
-    map.setPaintProperty('names-station', 'text-opacity', on === 'none' ? .45 : 1);
-    map.setFilter('names-station', ends.length ? ['all', near, ['!', ['in', ['get', 'name'], ['literal', ends]]]] : near); // the trip names these itself
+    for (const [id, own, dim] of [['tracks', 'day', 'dimDay'], ['tracks-night', 'night', 'dimNight']]) map.setPaintProperty(id, 'line-color', ['get', trip ? dim : own]);
+    map.setFilter('casing', trip ? ['all', land, false] : land); map.setPaintProperty('stations', 'icon-opacity', trip ? .35 : 1); map.setPaintProperty('names-station', 'text-opacity', trip ? .45 : 1);
+    map.setFilter('names-station', ends.length ? ['all', near, ['!', ['in', ['get', 'name'], ['literal', ends]]]] : near);
   }
 
   const scene = {
@@ -220,12 +217,12 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
       if (map.getLayer('night')) { const v = m > .01 ? 'visible' : 'none'; if (map.getLayoutProperty('night', 'visibility') !== v) map.setLayoutProperty('night', 'visibility', v); cover(); }
       map.setSky({ ...all(SKY, m), 'atmosphere-blend': 0 }); map.setLight(sunlight(m));
     },
-    /** station: { sys, i }; journey: from lib/planner.js; line: { sys, id? }, a system or one of its lines that the others step back for. */
-    mark({ station = null, journey = null, line = null } = {}) {
-      const s = station && list.find(x => x.sys === station.sys && x.i === station.i), was = picked; picked = journey ? 'none' : line && [line.sys.key, line.id].join('/');
+    /** station: { sys, i }; journey: from lib/planner.js. */
+    mark({ station = null, journey = null } = {}) {
+      const s = station && list.find(x => x.sys === station.sys && x.i === station.i), was = dimmed; dimmed = !!journey;
       const trip = journey && bundle ? route(bundle, journey) : { lines: EMPTY, ends: EMPTY };
       fill('route', trip.lines); fill('ends', trip.ends); fill('mark', s ? collection([{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: s.p } }]) : EMPTY);
-      if (was !== picked || journey) focus(journey ? 'none' : line, trip.ends.features.map(f => f.properties.name));
+      if (was || dimmed) focus(dimmed, trip.ends.features.map(f => f.properties.name));
     },
     hit(point) {
       const x = point.x ?? point[0], y = point.y ?? point[1], at = (id, r) => map.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: [id] }).map(({ properties: { k, i } }) => list.find(s => s.i === i && s.sys.key === k)).filter(Boolean);
@@ -253,7 +250,7 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
       for (const { id } of buildings) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', q ? 'visible' : 'none');
     },
     /** The graphics card is back: everything once more, as it should be now. */
-    again() { const m = hour, q = level; gone = false; hour = level = -1; picked = null; scene.mood(m); scene.quality(q); lay(); },
+    again() { const m = hour, q = level; gone = false; hour = level = -1; dimmed = false; scene.mood(m); scene.quality(q); lay(); },
   };
   lay(); scene.home({ duration: 0 });
   return scene;
