@@ -5,14 +5,17 @@ Working notes for whoever picks this up. Delete this `notes` folder before the b
 **Works now:** the page on this branch is still version 1 (`index.html`, `app.js`, `live.js`, `config.js`, `timetable.json`, `relief.jpg`).
 
 **Finished and tested for version 2, not used by the page yet:** `data/*.json`, `lib/` (time, geo, engine, look, sun, clock, bundles, live, alerts,
-planner, search, day), `map/packs.js`, `map/ride.js` (camera that rides along), `settings.js`, `sw.js`, `manifest.webmanifest`, `icons/`,
-`vendor/fonts/`, `tools/{build_timetable,pack}.py`, `tools/relay-worker.js`, the tests in `test/`, the two GitHub workflows, `credits.md` here.
+planner, search, day), `map/packs.js`, `map/trains.js` and `map/models.js` (3D trains), `map/ride.js` (camera that rides along), `scenery/` relief, night
+and dem, `settings.js`, `sw.js`, `manifest.webmanifest`, `icons/`, `vendor/fonts/`, `tools/{build_timetable,build_relief,pack}.py`,
+`tools/relay-worker.js`, the tests in `test/`, the two GitHub workflows, `credits.md` here.
 
-**Being built (whatever is committed is finished; the rest starts again from its brief in `builders.js`):** pictures, detail, trains.
+**Being built (whatever is committed is finished; the rest starts again from its brief in `builders.js`):** detail, landmarks, scene.
 
-**Next, in this order:** scene (needs pictures and detail), landmarks, page (needs scene, trains; replaces version 1), then the share image from the
-finished map, README, an independent review with fixes, the pull request text. Two or three helpers at a time. Start one with the Workflow tool:
-`scriptPath` = this folder's `builders.js`, `args` = `{ "parts": ["scene"], "effort": "xhigh" }` (high for pictures and detail).
+**Next, in this order:** page (joins everything, replaces version 1; its look is settled in `mockup/`), then the share image from the finished map, README,
+an independent review with fixes, the pull request text. Never more than three helpers at a time. Start one with the Workflow tool:
+`scriptPath` = this folder's `builders.js`, `args` = `{ "parts": ["page"], "effort": "xhigh" }` (high for detail and landmarks).
+
+**Still to test in the real page:** the ride camera's drag, wheel and pinch, end of a trip, and reduced motion; line colors at night.
 
 **Caltrain's website is off limits** (its terms forbid automated reading; `credits.md`). The relay changed with that: it now answers `/bart` and `/rest`, which
 version 1's `config.js` does not know. That matters only if version 1 were put online together with the relay.
@@ -94,7 +97,7 @@ A **run** is one train on one day: `{ sys, trip:[id,number,pattern,profile,base,
 ```js
 /** Where lines share a corridor, give each its own place side by side. systems: [sys]. */
 export function bundles(systems) -> {
-  lines: [{ sys, id, color, name, kind, track, pieces: [{ coords:[[lon,lat],...], side }] }],   // one entry per drawn line, longest version, in its reference direction
+  lines: [{ sys, id, color, name, kind, track, pieces: [{ coords:[[lon,lat],...], side, branch? }] }],   // one entry per drawn line: its longest version (`track`), and among the pieces its branches too, numbered; draw all pieces
   side(run, d) -> number   // how many "gaps" to the RIGHT of the run's direction of travel its line is drawn at distance d along run.track
 }
 ```
@@ -118,6 +121,14 @@ export function trainsLayer({ map, bundle, height, still }) -> {
 After a new live report a train slides to its new place; it never jumps back a little and never reverses unless it is more than 3 km off.
 `where(run,t)` gives the true position; the layer keeps its own smoothed one. When the map's time itself jumps (replay), snap.
 
+The trains layer exists and is tested (`map/trains.js`). What its builder found, for whoever makes the scene and the page:
+- Create the map with `canvasContextAttributes: { antialias: true }`. Give the layer a bundle that can change as systems load: `{ get lines() { return now.lines; }, side: (r, d) => now.side(r, d) }`.
+- **With terrain on, MapLibre keeps the picture of draped lines from the zoom at which it was painted**, so lines drawn side by side jump at tile edges and trains sit beside their lines after
+  zooming. `map.terrain.tileManager.freeRtt()` repaints them. It costs a repaint of the visible tiles, so call it only when the zoom has moved by about .08 since the last time, and once when zooming ends.
+- MapLibre drops custom layers when the WebGL context is lost: add them again after `webglcontextrestored`, once the style has loaded.
+- A solid colored roof means a live report, a hollow roof the timetable. Words for the page: "A solid roof is a train reported live. A hollow roof runs by the timetable."
+- Lines thinner than about 4 px from zoom 15 on make trains stand out close up.
+
 ### map/landmarks.js
 ```js
 export function landmarksLayer({ map, height, still }) -> { layer /* id 'landmarks' */, mood(m), quality(q) }
@@ -138,7 +149,7 @@ export async function makeScene(container, { base: 'scenery/', still, narrow, te
 }
 ```
 Layer ids, bottom to top: `sea`, `relief`, `night`, detail layers `d-*`, `casing`, `tracks`, `route` (planned trip), `stations`, then the custom
-layers `landmarks` and `trains`, buildings `d-building` (fill-extrusion), then labels `names-place`, `names-station`. The page adds the custom layers with
+layer `landmarks`, buildings `d-building` (fill-extrusion), the custom layer `trains` (after the buildings, so that a train behind one shows see-through), then labels `names-place`, `names-station`. The page adds the custom layers with
 `map.addLayer(layer, beforeId)`; scene exports the ids to put them before as `scene.slots = { landmarks, trains }`.
 
 ### lib/live.js and lib/alerts.js
@@ -195,6 +206,12 @@ caltrain.com, from the page or while testing: its terms of use forbid automated 
 ### Extras that exist already
 `sw.js` (offline copy: register it only on https and outside frames, then `postMessage` it the list of addresses the page loaded), `manifest.webmanifest`, `icons/icon.svg`, `icons/icon-192.png`, `icons/icon-512.png`,
 `icons/apple-180.png` (for apple-touch-icon). The page links them. The share image is made last, from the finished map.
+
+### The pictures and the look of the page (exist)
+`scenery/relief`, `night` and `dem` stop at z10; the open sea in them is exactly `#4698b5` by day and `#081420` at night, so the sea layer has those colors. Take
+`bounds`, `minzoom` and `maxzoom` from `scenery/index.json`. Terrain exaggeration is 1.4. San Francisco's city light is strong at z11 to 12: lower the night layer a
+little there if trains do not stand out. At night the dark line colors (Caltrain purple, Amtrak navy, SMART green, ferry teal) sink into the picture: lines need a
+lighter night version of their color, while blocks of color in the panels keep the normal one. The page's look is settled in a mockup: `notes/mockup/` (pictures in `S/page/`: m1, m2, phones).
 
 ## Look
 
