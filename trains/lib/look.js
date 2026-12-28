@@ -20,7 +20,7 @@ export const ORDER = { bart: ['Red', 'Yellow', 'Orange', 'Green', 'Blue', 'Grey'
 export function line(sys, route) {
   const [short, color, long, kind] = sys.routes[route], k = sys.key;
   if (k === 'bart') { const c = short.split('-')[0]; return { id: c, name: c === 'Grey' ? 'Airport shuttle' : c + ' line', color: BART[c] || color, kind }; }
-  if (k === 'caltrain') return { id: short === 'South County' ? short : k, name: short, color: RAIL.caltrain, kind };
+  if (k === 'caltrain') return { id: short === 'South County' ? short : k, name: short.replace(/ Week(day|end)$/, ''), color: RAIL.caltrain, kind };
   if (k === 'smart') return { id: k, name: 'SMART', color: RAIL.smart, kind };
   if (k === 'amtrak') return { id: short, name: short, color: RAIL[short] || RAIL['Capitol Corridor'], kind };
   if (k === 'ferry') return { id: short, name: long.replace(/ Ferry$/, '') + ' ferry', color: '#1d6f73', kind };

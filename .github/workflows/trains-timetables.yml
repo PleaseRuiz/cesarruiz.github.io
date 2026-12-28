@@ -1,5 +1,6 @@
 # Once a week: fetch the railroads' current timetables, try each new one, and save the good ones to the site.
-# A railroad whose new file looks wrong keeps its old one, and this run is marked failed so that GitHub sends a notice.
+# A railroad whose new file looks wrong keeps its old one, and this run is marked failed so that GitHub sends a notice. A file that has lost a
+# line or many trains waits a week, in case it was a mistake (trains/tools/doubts.json remembers it).
 # To stop it: GitHub > Actions > Weekly timetable refresh > ... > Disable workflow.
 name: Weekly timetable refresh
 on:
@@ -32,7 +33,7 @@ jobs:
       - name: Save what changed
         id: save
         run: |
-          git add trains/data
+          git add trains/data trains/tools
           git diff --cached --quiet && exit 0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

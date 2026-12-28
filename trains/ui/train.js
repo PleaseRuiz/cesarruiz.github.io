@@ -1,0 +1,41 @@
+// The card of one train: where it is going, how we know where it is, and its stops.
+import { html } from './dom.js';
+import { band, until, bare, truth, glyph, spoken } from './words.js';
+import { next, where } from '../lib/engine.js';
+import { line, title, subtitle } from '../lib/look.js';
+
+const named = (run, k) => run.sys.stations[run.pat.stops[k]][0];
+
+/** What the train is doing: { what, name, at }, at being the moment it gets there or leaves. */
+export function doing(run, t) {
+  const n = run.D.length, k = next(run, t);
+  if (t >= run.A[n - 1]) return { what: 'Arrived', name: named(run, n - 1), at: null, k: n - 1 };
+  if (!k) return { what: 'Leaves', name: named(run, 0), at: run.D[0], k };
+  return t >= run.A[k] ? { what: 'Standing at', name: named(run, k), at: run.D[k], k, stands: true } : { what: 'Next stop', name: named(run, k), at: run.A[k], k };
+}
+const soon = (at, t) => { const { big, small } = until(at, t); return html`${big}${small && html`<small>${small}</small>`}`; };
+export const bignum = (d, t) => d.at === null || d.stands ? '' : html`<div class="num">${soon(d.at, t)}</div>`;
+
+export const called = run => `${title(run)}, ${subtitle(run)}`;
+export const inWords = (run, t, replay) => { const d = doing(run, t), { lead, rest } = truth(run, t, replay); return `${called(run)}. ${d.what} ${d.name}${d.at === null || d.stands ? '' : ' ' + spoken(d.at, t)}. ${lead} ${rest}`; };
+
+/** out: it is on the map now, so one can ride along. */
+export function trainCard(run, { t, replay, out }) {
+  const { color } = line(run.sys, run.pat.route), d = doing(run, t), { lead, rest } = truth(run, t, replay), { cars } = run.report || {}, n = run.D.length, gone = i => t >= (i < n - 1 ? run.D[i] : run.A[i]);
+  return {
+    style: band(color), name: title(run), sub: [subtitle(run), cars && `${cars} cars`, run.pat.from && `from ${run.pat.from}`].filter(Boolean).join(', '),
+    top: html`<div class="next"><div><small>${d.what}</small><div class="sign">${d.name}</div></div>${bignum(d, t)}</div>
+      <p class="truth">${glyph(color, run.live)}<span><b>${lead}</b> ${rest}</span></p>`,
+    main: html`<ol class="stops" data-roving>${run.pat.stops.map((s, i) => html`<li class="${gone(i) ? 'gone' : i === d.k ? 'soon' : ''}"><button data-do="station" data-sys="${run.sys.key}" data-i="${s}" data-id="s${i}" tabindex="${i === d.k ? 0 : -1}">${named(run, i)}<time>${bare(i ? run.A[i] : run.D[0])}</time></button></li>`)}
+      ${run.pat.on && html`<li class="on">Goes on to ${run.pat.on}</li>`}<span class="here">${glyph(color, run.live)}</span></ol>`,
+    foot: out && html`<button class="first" data-do="ride">Ride along</button><button data-do="zoom">Zoom to</button>`,
+    extra: 0,
+  };
+}
+
+/** Moves the little train along the list. Returns its height in the list, in pixels. */
+export function along(ol, run, t) {
+  const n = run.D.length, k = Math.min(next(run, t), n - 1), middle = i => { const li = ol.children[i]; return li.offsetTop + li.offsetHeight / 2; };
+  const d = run.pat.d, f = k ? Math.min(1, (where(run, t) - d[k - 1]) / (d[k] - d[k - 1] || 1)) : 0, y = k ? middle(k - 1) + f * (middle(k) - middle(k - 1)) : middle(0);
+  ol.style.setProperty('--at', y.toFixed(1) + 'px'); return y;
+}

@@ -89,7 +89,7 @@ const labels = [
     layout: { ...words, 'text-font': ['case', ['==', ['get', 'rank'], 2], ['literal', ['Barlow Medium']], ['literal', ['Barlow SemiBold']]], 'text-variable-anchor-offset': anchors(false), 'text-justify': 'auto', 'symbol-sort-key': ['get', 'sort'],
       'text-size': ['interpolate', ['linear'], ['zoom'], 8, ['match', ['get', 'rank'], 0, 12.5, 11], 12, ['match', ['get', 'rank'], 0, 14.5, 12.5], 16, ['match', ['get', 'rank'], 0, 17, 1, 15.5, 13]] },
     paint: { 'text-halo-width': 1.6, 'text-halo-blur': .3 }, hue: { 'text-color': flip('#14282f', '#f0f5f8'), 'text-halo-color': flip('#fbf8ef', NIGHTHALO) } },
-  { id: 'names-mark', source: 'ends', type: 'symbol', layout: { ...words, 'text-variable-anchor-offset': around(1.1, true), 'text-justify': 'auto', 'text-size': 16, 'text-allow-overlap': true }, paint: { 'text-halo-width': 2.2 }, hue: { 'text-color': flip('#14282f', '#ffffff'), 'text-halo-color': flip('#ffffff', NIGHTHALO) } },
+  { id: 'names-mark', source: 'ends', type: 'symbol', layout: { ...words, 'text-variable-anchor-offset': around(1.1, true), 'text-justify': 'auto', 'text-size': 16, 'symbol-sort-key': ['-', 1, ['get', 'end']] }, paint: { 'text-halo-width': 2.2 }, hue: { 'text-color': flip('#14282f', '#ffffff'), 'text-halo-color': flip('#ffffff', NIGHTHALO) } },
 ];
 
 // --- room for the landmarks --------------------------------------------------------------------------------------------------
@@ -231,6 +231,12 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
       const view = { ...views.reduce((a, b) => b.zoom - Math.abs(b.bearing - 12) / 40 > a.zoom - Math.abs(a.bearing - 12) / 40 ? b : a), padding };
       if (duration && !still) map.flyTo({ ...view, duration, essential: true }); else map.jumpTo(view);
     },
+    /** Brings all these places into view, between the panels. */
+    see(points, { duration = 1600, padding = map.getPadding() } = {}) {
+      const keep = map.getPadding(), view = fit(map, points, { bearing: map.getBearing(), pitch: Math.min(map.getPitch(), 50) }, padding, 14.5);
+      const [x, y] = [(padding.left - padding.right - keep.left + keep.right) / 2, (padding.top - padding.bottom - keep.top + keep.bottom) / 2]; // the panels of the moment move the picture, not its middle for good
+      if (duration && !still) map.flyTo({ ...view, offset: [x, y], duration, essential: true }); else map.easeTo({ ...view, offset: [x, y], duration: 0 });
+    },
     quality(q) {
       if (q === level) return; level = q;
       map.setTerrain(q === 2 && hilly ? { source: 'dem', exaggeration: RISE } : null);
@@ -242,12 +248,12 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
 }
 
 /** The middle and the zoom at which all the points given just fit between the panels, for a tilted and turned view. */
-function fit(map, points, { pitch, bearing }, pad) {
+function fit(map, points, { pitch, bearing }, pad, most = ZOOM[1]) {
   const tr = map.transform.clone(), { width: w, height: h } = tr, box = [(pad.left || 0) + 24, (pad.top || 0) + 30, w - (pad.right || 0) - 24, h - (pad.bottom || 0) - 24];
   tr.setPitch(pitch); tr.setBearing(bearing); tr.setPadding(pad); tr.setElevation(0); let zoom = 8.4; tr.setCenter(new maplibregl.LngLat(-122.1, 37.8)); tr.setZoom(zoom);
   for (let n = 0; n < 16; n++) {
     const q = points.map(p => tr.locationToScreenPoint(new maplibregl.LngLat(...p))), x = q.map(p => p.x), y = q.map(p => p.y), l = Math.min(...x), r = Math.max(...x), t = Math.min(...y), b = Math.max(...y);
-    zoom = clamp(zoom + .6 * Math.log2(Math.min((box[2] - box[0]) / (r - l), (box[3] - box[1]) / (b - t))), ...ZOOM);
+    zoom = clamp(zoom + .6 * Math.log2(Math.min(Math.max(40, box[2] - box[0]) / (r - l), Math.max(40, box[3] - box[1]) / (b - t))), ZOOM[0], most);
     const c = tr.locationToScreenPoint(tr.center);
     tr.setCenter(tr.screenPointToLocation(new maplibregl.Point(c.x + .7 * ((l + r) / 2 - (box[0] + box[2]) / 2), c.y + .7 * ((t + b) / 2 - (box[1] + box[3]) / 2)))); tr.setZoom(zoom);
   }

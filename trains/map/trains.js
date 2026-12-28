@@ -107,7 +107,7 @@ export function trainsLayer({ map, bundle, height, still }) {
   /** The middle of the drawn train. It stays on its line: it stands with its end at a terminal and pulls ahead smoothly, and it turns back whole. */
   function middle(v) {
     const { ends } = v.rail, d = v.s; let i = 1; while (i < ends.length - 1 && d > ends[i]) i++;
-    const a = ends[i - 1], b = ends[i], h = Math.min(v.long / 2, (b - a) / 4), x = d - a, y = b - d;
+    const a = ends[i - 1], b = ends[i], h = Math.max(.1, Math.min(v.long / 2, (b - a) / 4)), x = d - a, y = b - d;
     return x < 2 * h ? a + h + x * x / (4 * h) : y < 2 * h ? b - h - y * y / (4 * h) : d;
   }
 

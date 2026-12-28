@@ -1,56 +1,93 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Bay Area trains</title>
-<meta name="claude:search" content="A tilted 3D relief map of the San Francisco Bay Area with every BART, Caltrain and SMART train moving along its track. Tap a train to see its next stops or ride along, tap a station for its next departures, and switch railroads on or off. A live train tracker and transit map.">
-<meta name="description" content="Every BART, Caltrain and SMART train, moving on a 3D map of the Bay.">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600&display=swap">
+<meta name="claude:search" content="A live 3D relief map of the San Francisco Bay Area with every BART, Caltrain, SMART, Capitol Corridor, Amtrak, Muni Metro, cable car, VTA light rail and ferry moving along its line, by day and by night. Tap a train to see its next stops or ride along, tap a station for its next departures, plan a trip across all of them, replay any day, and switch railroads on or off. A live train tracker and transit map.">
+<meta name="description" content="Every train, tram, cable car and ferry of the San Francisco Bay Area, moving on a 3D map of the Bay. Ride along, plan a trip, or replay the day.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Bay Area trains">
+<meta property="og:description" content="Every train, tram, cable car and ferry of the San Francisco Bay Area, moving on a 3D map of the Bay.">
+<meta property="og:url" content="https://cesarruiz.com/trains/">
+<meta property="og:image" content="https://cesarruiz.com/trains/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#4698b5">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="vendor/fonts/barlow-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="vendor/fonts/barlow-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="vendor/fonts/barlow-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<style>
-:root{color-scheme:light;--ink:#14282f;--soft:#4b626a;--paper:#fff;--line:#d5dfe1;--go:#0a6f8f}
-*{box-sizing:border-box;min-width:0}
-html,body{height:100%;margin:0}
-body{background:#4597b5;color:var(--ink);font:500 16px/1.4 Barlow,"Helvetica Neue",Arial,sans-serif;overflow:hidden}
-#map{position:fixed;inset:0;font:inherit}
-.panel{position:fixed;z-index:3;background:var(--paper);border-radius:6px;box-shadow:0 2px 14px #14282f40}
-#top{top:12px;left:12px;width:292px;padding:14px 16px 8px}
-h1{font:600 32px/1.05 "Barlow Condensed",Barlow,sans-serif;margin:0}
-#sum{margin:4px 0 8px;color:var(--soft)}
-.sw{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:center;min-height:44px;border-top:1px solid var(--line);cursor:pointer}
-.sw input{appearance:none;width:20px;height:20px;margin:0;border:2px solid var(--c);border-radius:4px;cursor:pointer}
-.sw input:checked{background:var(--c);box-shadow:inset 0 0 0 3px #fff}
-.sw b{font-weight:600;display:block;line-height:1.2}.sw small{font-size:13px;color:var(--soft)}
-.sw output{font:600 24px/1 "Barlow Condensed",Barlow,sans-serif}
-button{font:600 16px Barlow,sans-serif;min-height:44px;padding:0 16px;border-radius:4px;border:0;background:var(--go);color:#fff;cursor:pointer}
-button.x{background:none;color:var(--ink);width:44px;padding:0;font-size:24px;font-weight:400;flex:none}
-:focus-visible{outline:3px solid #ff8a1f;outline-offset:2px}
-#card{right:12px;top:12px;width:320px;max-height:calc(100% - 60px);overflow:auto;padding:14px 16px}
-#card[hidden]{display:none}
-#card header{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
-#card h2{font:600 26px/1.1 "Barlow Condensed",Barlow,sans-serif;margin:0;overflow-wrap:anywhere}
-#card p{margin:4px 0 12px;color:var(--soft)}
-#card ol{list-style:none;margin:12px 0 0;padding:0}
-#card li{display:grid;grid-template-columns:14px 1fr auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
-#card li i{width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px #14282f80}
-#card time{font-variant-numeric:tabular-nums}
-.st{font:600 13px/1 Barlow,sans-serif;color:var(--ink);text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff,0 1px 4px #fff;white-space:nowrap;pointer-events:none;padding-left:18px}
-.st.minor{display:none}.near .st.minor{display:block}
-#home{left:12px;bottom:34px;z-index:3;position:fixed;background:#fff;color:var(--ink);box-shadow:0 2px 14px #14282f40}
-.maplibregl-ctrl-attrib{font-size:13px!important}
-@media(max-width:700px){
- #top{right:12px;width:auto;padding:10px 12px 4px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 10px}
- h1,#sum{grid-column:1/-1}h1{font-size:26px}#sum{margin:2px 0 4px}
- .sw{grid-template-columns:20px 1fr;gap:6px}.sw output{display:none}
- #card{top:auto;bottom:34px;left:12px;width:auto;max-height:44%}
- .carded #home{display:none}
-}
-</style></head><body>
-<div id="map" aria-label="Map of Bay Area trains"></div>
-<section class="panel" id="top"><h1>Bay Area trains</h1><div id="sum" role="status">Loading the map…</div></section>
-<section class="panel" id="card" aria-live="polite" hidden></section>
-<button id="home">Whole Bay</button>
-<script src="vendor/maplibre-gl.js"></script>
-<script src="config.js"></script>
-<script src="live.js"></script>
-<script src="app.js"></script>
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="lib/alerts.js">
+<link rel="modulepreload" href="lib/bundles.js">
+<link rel="modulepreload" href="lib/clock.js">
+<link rel="modulepreload" href="lib/day.js">
+<link rel="modulepreload" href="lib/engine.js">
+<link rel="modulepreload" href="lib/geo.js">
+<link rel="modulepreload" href="lib/live.js">
+<link rel="modulepreload" href="lib/look.js">
+<link rel="modulepreload" href="lib/planner.js">
+<link rel="modulepreload" href="lib/search.js">
+<link rel="modulepreload" href="lib/sun.js">
+<link rel="modulepreload" href="lib/time.js">
+<link rel="modulepreload" href="map/landmarks.js">
+<link rel="modulepreload" href="map/models.js">
+<link rel="modulepreload" href="map/network.js">
+<link rel="modulepreload" href="map/packs.js">
+<link rel="modulepreload" href="map/ride.js">
+<link rel="modulepreload" href="map/scene.js">
+<link rel="modulepreload" href="map/trains.js">
+<link rel="modulepreload" href="settings.js">
+<link rel="modulepreload" href="ui/about.js">
+<link rel="modulepreload" href="ui/bar.js">
+<link rel="modulepreload" href="ui/card.js">
+<link rel="modulepreload" href="ui/day.js">
+<link rel="modulepreload" href="ui/dom.js">
+<link rel="modulepreload" href="ui/find.js">
+<link rel="modulepreload" href="ui/notices.js">
+<link rel="modulepreload" href="ui/plate.js">
+<link rel="modulepreload" href="ui/station.js">
+<link rel="modulepreload" href="ui/train.js">
+<link rel="modulepreload" href="ui/trip.js">
+<link rel="modulepreload" href="ui/words.js">
+<script src="vendor/maplibre-gl.js" defer></script>
+<script src="app.js" type="module"></script>
+</head><body>
+
+<section class="panel plate" id="plate" aria-labelledby="name">
+  <header><h1 id="name">Bay Area trains</h1><p class="out" id="out">Loading the timetables</p><button class="notice" data-do="notices" hidden></button><button class="shut" data-do="fold" aria-label="Close"></button></header>
+  <div class="find"><label class="hidden" for="find">Find a station or plan a trip</label><input id="find" type="text" enterkeyhint="search" placeholder="Find a station or plan a trip"><kbd aria-hidden="true">/</kbd></div>
+  <ul class="found" id="found" aria-label="Stations"></ul>
+  <ul class="lines" id="lines" aria-label="Railroads on the map"></ul>
+  <div class="foot"><button data-do="scenic">Take a ride</button><button data-do="about">About this map</button><button class="notice" data-do="notices" hidden></button></div>
+</section>
+
+<section class="panel card" id="card" aria-labelledby="card-name" hidden>
+  <header class="band"><button class="grip"></button><button class="back" data-do="back" hidden></button><h2 id="card-name" tabindex="-1"></h2><p></p><button class="shut" data-do="shut" aria-label="Close"></button></header>
+  <div class="top"></div><div class="main"></div><footer class="acts" hidden></footer>
+</section>
+
+<section class="panel bar" id="bar" aria-label="Riding along" hidden></section>
+
+<section class="panel day" id="day" aria-label="Time shown on the map">
+  <div class="now"><div class="num"></div><button data-pace="live" aria-pressed="true">Live</button><div class="date"><button data-pace="before" aria-label="Previous day"></button><span></span><button data-pace="after" aria-label="Next day"></button></div></div>
+  <div class="ribbon" role="slider" tabindex="0" aria-label="Time of day" aria-valuemin="0" aria-valuemax="1440"><canvas></canvas><div class="ahead"></div><div class="hours" aria-hidden="true"></div><div class="mark"></div></div>
+  <div class="go" role="group" aria-label="Pace"><button class="play" data-pace="play">Play</button><button class="num" data-pace="1">1×</button><button class="num" data-pace="10">10×</button><button class="num" data-pace="60">60×</button><button class="num" data-pace="300">300×</button></div>
+  <button class="shut" data-do="fold" aria-label="Close"></button>
+</section>
+
+<nav class="panel dock" id="dock" aria-label="Map"><button data-do="search">Search</button><button data-do="lines">Lines</button><button data-do="day"><span class="num" id="dock-time"></span><small id="dock-live">Live</small></button></nav>
+
+<div id="map"></div>
+<button class="panel home" id="home" data-do="home" hidden>Whole Bay</button>
+<div class="credit" id="credit"><button data-do="credits" aria-expanded="false">Credits</button><p>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a><span id="amtraker">, Amtrak positions: <a href="https://amtraker.com" target="_blank" rel="noopener">Amtraker</a></span></p></div>
+<div class="tip" id="tip" aria-hidden="true" hidden></div>
+<p class="panel word" id="word" role="alert" hidden></p>
+<p class="hidden" id="said" role="status" aria-live="polite"></p>
+
+<dialog class="about" id="about" aria-labelledby="about-name"><div class="text"></div><form method="dialog"><button class="shut" aria-label="Close"></button></form></dialog>
+<noscript><p class="panel word">This map needs JavaScript.</p></noscript>
 </body></html>

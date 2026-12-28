@@ -10,7 +10,8 @@ const FEEDS = { // every: seconds between two requests; url: where, or nothing w
   '/bart': { every: 15, url: () => 'https://api.bart.gov/gtfsrt/tripupdate.aspx', keep: b => b },
   '/rest': { every: 65, url: env => env.KEY_511 && 'https://api.511.org/transit/vehiclepositions?agency=RG&api_key=' + env.KEY_511, keep: b => sift(b) },
 };
-const HEAD = { 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' };
+const PAGES = /^https:\/\/cesarruiz\.com$|^http:\/\/localhost(:\d+)?$/; // the sites that may read the answers: the page, and a copy of it on your own computer
+const head = r => { const from = r.headers.get('Origin'); return { 'Access-Control-Allow-Origin': PAGES.test(from) ? from : 'https://cesarruiz.com', Vary: 'Origin', 'X-Content-Type-Options': 'nosniff' }; };
 
 const RAIL = new Set(['J', 'K', 'L', 'M', 'N', 'T', 'F', 'CA', 'PH', 'PM']), LIGHT = /^(blue|green|ora?nge)( line)?$/i, BOATS = /^(TRIA|AISF|TBSF|LSSF|SSSF|OAS|HB|OA|RCH|SEA|SSF|VJO)(-\d+)?$/;
 const mine = (agency, route) => agency === 'CT' || agency === 'SA' || agency === 'GF' || agency === 'SB' || (agency === 'SF' ? RAIL.has(route) : agency === 'SC' ? LIGHT.test(route) : agency === 'GG' ? BOATS.test(route)
@@ -71,7 +72,7 @@ const held = new Map(); // answers kept for a few seconds in this machine's own 
 
 export default {
   async fetch(request, env) {
-    const { pathname } = new URL(request.url), now = Date.now();
+    const { pathname } = new URL(request.url), now = Date.now(), HEAD = head(request);
     if (!Object.hasOwn(FEEDS, pathname)) return new Response('Not found', { status: 404, headers: HEAD });
     if (request.method !== 'GET') return new Response('Only GET', { status: 405, headers: { ...HEAD, Allow: 'GET' } });
     let h = held.get(pathname);

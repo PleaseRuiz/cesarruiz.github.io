@@ -5,9 +5,10 @@
     python3 -I trains/tools/build_timetable.py --from DIR       use DIR/<name>.zip instead of downloading (names in SOURCES)
     python3 -I trains/tools/build_timetable.py --out DIR        write somewhere else
 
-Standard library only. A new file replaces the old one only if it passes check(): it covers today, and it does not lose a
-large share of the stations or trains the old one had. Anything else stops with the reason and leaves the old file alone. A timetable
-published ahead of its first day waits: until that day the old file is the right one.
+Standard library only. A new file replaces the old one only if it covers today and its trains follow their tracks (check). If a line,
+or a large share of the trains or stations, is gone from it (doubts), the old file stays for a week, in case it was a mistake; if they
+are still gone then, it was meant. tools/doubts.json remembers since when. A timetable published ahead of its first day waits: until
+that day the old file is the right one. Whatever is refused, the reason is printed and the exit code is 1.
 
 What a file holds:
   until     last date of each source's timetable (a system can have two sources, such as two ferry companies)
@@ -455,23 +456,43 @@ def begins(new, old, today):
     return None
 
 
-def check(new, old, today):
-    """Reasons not to use a new file. An empty list means it is fine."""
+def lines(d, today):
+    """{line: its trains on the busiest of the next seven days}, without the extra trains of big events."""
+    out = {}
+    for n in range(7):
+        day = {}
+        for t in d['trips']:
+            r = d['routes'][d['patterns'][t[2]]['route']]
+            if on(d['services'][t[5]], shift(today, n)) and not r[0].startswith('Event'):
+                day[r[0] or r[2]] = day.get(r[0] or r[2], 0) + 1
+        for k, v in day.items():
+            out[k] = max(out.get(k, 0), v)
+    return out
+
+
+def doubts(new, old, today):
+    """What the present file has and a new one lacks: {what: how it reads}. It may be meant, or a mistake."""
+    out, was, now = {}, lines(old, today), lines(new, today)
+    for k, v in was.items():
+        if now.get(k, 0) < v / 2:
+            out['line ' + k] = f'{k} has {now.get(k, 0)} trains on its busiest coming day, the present file has {v}'
+    if busiest(new, today) < busiest(old, today) / 2:
+        out['trains'] = f'{busiest(new, today)} trains on the busiest coming day, the present file has {busiest(old, today)}'
+    if len(new['stations']) < len(old['stations']) * .85:
+        out['stations'] = f"{len(new['stations'])} stations, the present file has {len(old['stations'])}"
+    return out
+
+
+def check(new, today):
+    """Reasons never to use a new file. An empty list means it is sound."""
     bad = []
     for p in new['patterns']:
         if any(b <= a for a, b in zip(p['d'], p['d'][1:])) or len(p['d']) != len(p['stops']):
             bad.append(f"stops out of order on the way to {p['to']}")
     if new['stats']['worst'] > 700:
         bad.append(f"a stop is {new['stats']['worst']} m from its track ({new['stats']['worst_on']})")
-    n = busiest(new, today)
-    if not n:
+    if not busiest(new, today):
         bad.append('no trains in the next seven days: the file does not cover today')
-    if old and not bad:
-        was = busiest(old, today)
-        if was and n < was * .5:
-            bad.append(f'{n} trains on the busiest coming day, the present file has {was}')
-        if len(new['stations']) < len(old['stations']) * .85:
-            bad.append(f"{len(new['stations'])} stations, the present file has {len(old['stations'])}")
     return bad
 
 
@@ -492,7 +513,8 @@ def zips(name, url, folder):
 
 
 def main(argv):
-    opt = {'--from': None, '--out': os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data'), '--only': ','.join(SOURCES), '--today': None}
+    here = os.path.dirname(os.path.abspath(__file__))
+    opt = {'--from': None, '--out': os.path.join(os.path.dirname(here), 'data'), '--only': ','.join(SOURCES), '--today': None, '--doubts': os.path.join(here, 'doubts.json')}
     while argv:
         if argv[0] not in opt or len(argv) < 2:
             sys.exit(__doc__)
@@ -500,7 +522,8 @@ def main(argv):
         argv = argv[2:]
     today = opt['--today'] or datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-8))).strftime('%Y%m%d')
     os.makedirs(opt['--out'], exist_ok=True)
-    failed = 0
+    held = json.load(open(opt['--doubts'])) if os.path.exists(opt['--doubts']) else {}  # {system: {'since': day, 'gone': [what]}}
+    before, failed = json.dumps(held), 0
     for key in opt['--only'].split(','):
         path = os.path.join(opt['--out'], key + '.json')
         try:
@@ -511,7 +534,18 @@ def main(argv):
             if first:
                 print(f'{key}: its next timetable is out and starts on {first}. The present file stays until then.')
                 continue
-            bad = check(new, old, today)
+            bad = check(new, today)
+            gone = doubts(new, old, today) if old and not bad else {}
+            if not bad and not gone:
+                held.pop(key, None)
+            elif gone:
+                known = held.get(key, {})
+                if set(gone) <= set(known.get('gone', [])) and known['since'] <= shift(today, -6):
+                    print(f"{key}: still so after a week, so it is taken as meant: {'; '.join(gone.values())}")
+                    held.pop(key)
+                else:
+                    held[key] = dict(since=known['since'] if set(gone) == set(known.get('gone', [])) else today, gone=sorted(gone))
+                    bad = list(gone.values()) + ['this file is used from next week on if they are still gone then']
         except Exception as e:  # one railroad's trouble must not stop the others
             bad, new = [f'{type(e).__name__}: {e}'], None
         if bad:
@@ -525,6 +559,9 @@ def main(argv):
         os.replace(path + '.part', path)
         print(f"{key}: {len(new['trips'])} trips ({busiest(new, today)} on the busiest coming day), {len(new['patterns'])} patterns, {len(new['stations'])} stations, "
               f"{s['patched']} tracks pieced together, farthest stop from its track {s['worst']} m, runs to {', '.join(new['until'])}, {len(text) // 1000} KB")
+    if json.dumps(held) != before:
+        with open(opt['--doubts'], 'w') as f:
+            f.write(json.dumps(held, indent=1) + '\n')
     return failed
 
 

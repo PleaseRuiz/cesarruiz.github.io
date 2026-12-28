@@ -1,0 +1,98 @@
+// The trip card: from, to and when; up to four ways to go; the chosen one step by step.
+import { html, list } from './dom.js';
+import { band, bare, span, lateness } from './words.js';
+import { finder, stations } from './find.js';
+import { plans } from '../lib/planner.js';
+import { line, title } from '../lib/look.js';
+import { clock, date, serviceDay, dayOf } from '../lib/time.js';
+
+const two = n => String(n).padStart(2, '0');
+const toField = t => { const { ymd } = serviceDay(t), [h, m, half] = clock(t).split(/[:\s]/); return `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6)}T${two(h % 12 + (half === 'PM' ? 12 : 0))}:${m}`; };
+const fromField = s => { const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(s); return m && dayOf(m[1] + m[2] + m[3]).zero + m[4] * 3600 + m[5] * 60; };
+const nameOf = p => p.sys ? p.sys.stations[p.i][0] : p.name, same = (a, b) => a && b && a.sys === b.sys && a.i === b.i && !a.at;
+const short = leg => { const l = line(leg.run.sys, leg.run.pat.route); return leg.run.sys.key === 'bart' ? l.id === 'Grey' ? 'Shuttle' : l.id : leg.run.sys.key === 'ferry' ? 'Ferry' : leg.run.sys.key === 'amtrak' || leg.run.sys.key === 'vta' ? l.id.replace(' Line', '') : leg.run.sys.key === 'caltrain' ? 'Caltrain' : leg.run.sys.key === 'muni' && l.kind === 'cable' ? 'Cable car' : l.id === 'smart' ? 'SMART' : l.id; };
+const stop = (run, k) => run.sys.stations[run.pat.stops[k]][0];
+
+/**
+ * systems() -> [sys]; now() -> { t, live }: the time on the map; near() -> [lon, lat] | null: closer places first; here: 'Near me' option or null.
+ * chosen(journey | null): draw it; changed(): the card has to be drawn again; typing(on): a field is open.
+ */
+export function tripPlanner({ systems, now, near, here, chosen, changed, typing }) {
+  const ends = { from: null, to: null }; let when = 'now', at = 0, ways = null, pick = -1, asked = 0, fields = null; const lists = {};
+
+  const planned = () => { const { t } = now(); return when === 'now' ? t : at; };
+  const sign = j => j.legs.map(l => l.kind === 'ride' ? l.run.key : 'w').join();
+  function plan(fresh = true) {
+    if (!ends.from || !ends.to) { ways = null; pick = -1; chosen(null); return changed(); }
+    const old = !fresh && ways?.[pick] && sign(ways[pick]); asked = now().t; ways = plans({ systems: systems(), from: ends.from, to: ends.to, at: planned(), by: when === 'by' });
+    pick = ways.findIndex(j => sign(j) === old); if (pick < 0) pick = Math.max(0, ways.findIndex(j => j.best)); if (!ways.length) pick = -1;
+    chosen(ways[pick] || null, fresh); changed();
+  }
+  const show = () => { if (fields) for (const k of ['from', 'to']) fields[k].value = ends[k] ? nameOf(ends[k]) : ''; };
+  function set(which, p) { ends[which] = p; const other = which === 'from' ? 'to' : 'from'; if (same(ends[other], p)) ends[other] = null; if (fields) ends[other] ? fields[which].blur() : lists[other].start(); show(); plan(); }
+
+  /** The card's fixed part has just been put on the page: wire its fields up. */
+  function wire(el) {
+    fields = { from: el.querySelector('#from'), to: el.querySelector('#to'), at: el.querySelector('#at') };
+    for (const which of ['from', 'to']) lists[which] = finder({
+      input: fields[which], list: el.querySelector(`#${which}-list`), opened: () => typing(true), closed() { typing(false); show(); },
+      options: text => [...(!text.trim() || text === (ends[which] && nameOf(ends[which])) ? (here ? [{ body: html`<i></i><span><b class="to">Near me</b><small>Where this phone or computer is</small></span>`, go: () => here(p => set(which, p)) }] : []) : []), ...stations(systems(), text, near(), r => set(which, { sys: r.sys, i: r.i }), 5)],
+    });
+    el.addEventListener('change', e => {
+      if (e.target.name === 'when') { when = e.target.value; if (when !== 'now') { at = Math.ceil(now().t / 300) * 300; fields.at.value = toField(at); } fields.at.hidden = when === 'now'; plan(); }
+      else if (e.target === fields.at) { const v = fromField(fields.at.value); if (v) { at = v; plan(); } }
+    });
+    show(); setTimeout(() => { if (!ends.from) lists.from.start(); else if (!ends.to) lists.to.start(); });
+  }
+
+  const field = (id, label) => html`<label for="${id}">${label}</label><input id="${id}" type="text" placeholder="Station"><ul class="found" id="${id}-list" aria-label="${label}"></ul>`;
+  const top = html`<form class="trip" onsubmit="return false"><div class="ends">${field('from', 'From')}${field('to', 'To')}<button type="button" data-do="swap">Swap</button></div>
+    <div class="when"><fieldset><legend class="hidden">When</legend>${[['now', 'Leave now'], ['leave', 'Leave at'], ['by', 'Arrive by']].map(([v, s]) => html`<label><input type="radio" name="when" value="${v}" ${v === 'now' ? html`checked` : ''}><span>${s}</span></label>`)}</fieldset><input id="at" type="datetime-local" aria-label="Day and time, in California" hidden></div></form>`;
+
+  function bar(j, from, to) { // all choices share one stretch of time, so an earlier or shorter one shows as such
+    const x = t => (100 * (t - from) / (to - from)).toFixed(2), wide = (a, b) => (100 * (b - a) / (to - from)).toFixed(2);
+    return html`<span class="bar" aria-hidden="true">${j.legs.map(l => l.kind === 'walk' ? html`<i class="foot" style="left:${x(l.dep)}%;width:${wide(l.dep, l.arr)}%"></i>`
+      : html`<i style="left:${x(l.dep)}%;width:${wide(l.dep, l.arr)}%;${band(line(l.run.sys, l.run.pat.route).color)}">${(l.arr - l.dep) / (to - from) * 336 > short(l).length * 7.2 + 10 && short(l)}</i>`)}</span>`;
+  }
+  function steps(j) {
+    const out = [];
+    j.legs.forEach((l, n) => {
+      const before = j.legs[n - 1];
+      if (l.kind === 'walk') {
+        const change = l.secs < 60 && before && j.legs[n + 1], to = change && j.legs[n + 1].run.sys;
+        out.push(html`${!before && html`<li class="end"><b>${l.from.name}</b><time>${bare(l.dep)}</time></li>`}<li class="walk">${change ? `Change to ${to.look.name.split(' ')[0]}` : `Walk ${span(l.secs)}, ${(l.metres / 1609).toFixed(1)} miles`}</li>${!j.legs[n + 1] && html`<li class="end"><b>${l.to.name}</b><time>${bare(l.arr)}</time></li>`}`);
+        return;
+      }
+      const { run } = l, own = line(run.sys, run.pat.route), stops = l.to - l.from, stand = run.sys.key === 'bart' && /-(\d)$/.exec(run.pat.ids[l.from]);
+      if (before?.kind === 'ride') out.push(html`<li class="walk">Change trains, ${span(l.dep - before.arr)}</li>`);
+      out.push(html`<li class="ride" style="${band(own.color)}"><b>${stop(run, l.from)}</b><time>${bare(l.dep)}</time></li>
+        <li class="aboard" style="${band(own.color)}"><button data-do="run" data-key="${run.key}" data-id="${run.key}">${title(run)}</button><small>${[!['caltrain', 'ferry'].includes(run.sys.key) && !title(run).includes(own.name) && own.name, run.sys.key === 'caltrain' && `Train ${run.trip[1] || run.trip[0]}, ${own.name}`, stand && `platform ${stand[1]}`, `${stops} stop${stops > 1 ? 's' : ''}`].filter(Boolean).join(', ')}, ${run.live ? html`<b class="live">live</b>, ${lateness(run, l.dep).toLowerCase()}` : 'by the timetable'}</small></li>
+        <li class="off" style="${band(own.color)}"><b>${stop(run, l.to)}</b><time>${bare(l.arr)}</time></li>`);
+    });
+    return html`<ol class="steps">${out}</ol>`;
+  }
+
+  function choices() {
+    const { t, live } = now();
+    if (!ways) return html`<p class="side">${ends.from || ends.to ? 'Choose the other end of the trip.' : 'Choose where the trip starts and ends.'}</p>`;
+    if (!ways.length) return html`<p class="side">No way found to get there by rail or ferry in the next day.</p>`;
+    if (!ways[0].legs.length) return html`<p class="side">You are already there.</p>`;
+    const from = Math.min(...ways.map(j => j.dep)), to = Math.max(...ways.map(j => j.arr)), today = serviceDay(t).ymd;
+    return html`${when === 'now' && !live && html`<p class="side">Leaving at ${clock(t)}, the time on the map.</p>`}<ol class="ways">${ways.map((j, n) => {
+      const walk = j.walk >= 60 && `${span(j.walk)} on foot`, rides = j.legs.some(l => l.kind === 'ride'), day = serviceDay(j.dep).ymd !== today && date(j.dep);
+      return html`<li class="${n === pick ? 'chosen' : ''}"><button data-do="way" data-n="${n}" data-id="way${n}" aria-expanded="${n === pick}"><span class="num">${bare(j.dep)} <small>to</small> ${clock(j.arr)}</span><span class="num long">${span(j.arr - j.dep)}</span>${bar(j, from, to)}
+        <small>${[day, rides ? j.changes ? `${j.changes} change${j.changes > 1 ? 's' : ''}` : 'no changes' : 'on foot', rides && walk].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase())}</small></button>${n === pick && steps(j)}</li>`;
+    })}</ol>`;
+  }
+
+  return {
+    ends, plan, wire, set,
+    swap() { [ends.from, ends.to] = [ends.to, ends.from]; show(); plan(); },
+    choose(n) { pick = n; chosen(ways[n]); changed(); },
+    /** Every so often: look again if the first train has left or a new report may have changed things. */
+    look() { if (ways && now().t - asked > 30 || now().t < asked) plan(false); },
+    get journey() { return ways?.[pick] || null; },
+    words: () => ways ? ways.length ? `${ways.length} ways. ${list([`Best leaves at ${clock(ways[pick].dep)} and arrives at ${clock(ways[pick].arr)}`])}.` : 'No way found.' : 'Plan a trip',
+    card: () => ({ style: '--c:var(--sign-band);--on:var(--sign-ink)', name: 'Plan a trip', sub: '', top, main: choices(), foot: null, extra: 260 }),
+  };
+}

@@ -108,11 +108,11 @@ export function names(list) {
   }));
 }
 
-/** Names of towns, waters and heights, without the towns that a shown station already names. */
+/** Names of towns, waters and heights, without the towns and islands that a shown station already names. */
 export function places(list, shown) {
   const named = new Map(shown.filter(s => s.lead && s.rank < 2 && !s.light).map(s => [s.name.replace(/ (Downtown|Diridon)$/, ''), s]));
   return collection(list.flatMap(({ name, p, kind, rank }) => {
-    const s = kind === 'town' && named.get(name), same = s && hav(s.p, p) < 6000; if (same && s.rank === 0) return [];
+    const s = (kind === 'town' || kind === 'island') && named.get(name), same = s && hav(s.p, p) < 6000; if (same && (s.rank === 0 || kind === 'island')) return [];
     const [from, to] = kind === 'town' ? [[0, 12.5], [9, 13], [10, 13], [11, 14]][rank] : [[0, 24], [9, 24], [10, 24], [12, 24]][rank];
     return [feature('Point', p, { name, kind, rank, from, to: same ? Math.min(to, 10) : to })];
   }));

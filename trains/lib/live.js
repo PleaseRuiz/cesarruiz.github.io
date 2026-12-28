@@ -306,7 +306,7 @@ export function liveFeeds({ systems, now, changed, relay = RELAY, get = fetch, h
   const via = (source, every, read) => ({ source, every, read, fails: 0, rest: 0 }), base = relay && relay.replace(/\/$/, '');
   const jobs = [
     { keys: ['bart'], keep: 240, ways: [
-      base && via('BART', 30, async ([sys]) => [[sys, tripFeed(sys, await ask(base + '/bart'), now())]]),
+      base && via('BART trips', 30, async ([sys]) => [[sys, tripFeed(sys, await ask(base + '/bart'), now())]]),
       via('BART', 30, async ([sys]) => { const json = await ask(`${BART}etd.aspx?cmd=etd&orig=ALL&key=${BART_KEY}&json=y`, 'json'); return [[sys, reader(sys, 'board', bartBoard)(json, now())]]; }),
     ] },
     { keys: ['amtrak'], keep: 900, ways: [via('Amtraker', 180, async ([sys]) => [[sys, amtraker(sys, await ask(AMTRAKER, 'json'), now())]])] },
