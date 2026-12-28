@@ -213,6 +213,10 @@ caltrain.com, from the page or while testing: its terms of use forbid automated 
 little there if trains do not stand out. At night the dark line colors (Caltrain purple, Amtrak navy, SMART green, ferry teal) sink into the picture: lines need a
 lighter night version of their color, while blocks of color in the panels keep the normal one. The page's look is settled in a mockup: `notes/mockup/` (pictures in `S/page/`: m1, m2, phones).
 
+The ride camera has been tried in a browser: wheel, pinch, a small wobble (no effect), a drag (ends the ride, calls `dragged`, no jump), the end of a trip (`done` once; `ride.run`
+stays until you call `stop()`), and `still: true` (north up, no turning). The relay now lives in `relay/`. The README for the new page is written: `notes/README.next.md`; move it to
+`README.md` when the new page replaces the old one, and correct whatever turned out differently.
+
 ## Look
 
 A physical relief model of the Bay with a working model railway on it. By day: warm paper-coloured flats, soft green hills with northwest light, clear teal water
