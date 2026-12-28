@@ -17,6 +17,8 @@ export function fill(el, content, gently) {
 }
 /** Sets text or an attribute only if it changed. */
 export const say = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+/** Tells people who use a screen reader what has changed on the page. */
+export const tell = text => { const el = document.getElementById('said'); if (el) say(el, text); };
 export const mark = (el, name, value) => { if (el.getAttribute(name) !== String(value)) el.setAttribute(name, value); };
 
 /** 'a, b and c' */

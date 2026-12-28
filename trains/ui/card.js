@@ -4,12 +4,12 @@ import { fill, say, mark } from './dom.js';
 /** wide(): there is room beside the map. sized(): the sheet has another height, so the free part of the map has changed. */
 export function cardFrame({ root, wide, still, sized }) {
   const band = root.querySelector('.band'), [name, sub, top, main, foot, back, grip] = ['h2', '.band p', '.top', '.main', '.acts', '.back', '.grip'].map(s => root.querySelector(s));
-  let full = false, extra = 0, held = null, tall = 0;
+  let full = false, extra = 0, held = null, tall = 0, typing = false;
 
-  const rest = () => band.offsetHeight + top.offsetHeight + foot.offsetHeight, most = () => innerHeight - 64;
+  const rest = () => band.offsetHeight + top.offsetHeight + foot.offsetHeight, most = () => innerHeight - (innerHeight > 480 ? 64 : 8), seen = () => window.visualViewport?.scale < 1.02 ? visualViewport.height : innerHeight; // seen: what an on-screen keyboard leaves
   const whole = () => Math.min(most(), rest() + main.scrollHeight), peek = () => Math.min(whole(), rest() + extra, innerHeight * .62);
   /** Give the sheet its height for the state it is in. */
-  function fit() { if (root.hidden) return; tall = Math.round(full ? whole() : peek()); root.style.height = wide() ? '' : `${tall}px`; main.style.visibility = full || extra || wide() ? '' : 'hidden'; mark(grip, 'aria-expanded', full); say(grip, full ? 'Show less' : 'Show more'); grip.hidden = !full && whole() - peek() < 8; }
+  function fit() { if (root.hidden) return; tall = Math.round(typing ? seen() - 8 : full ? whole() : peek()); root.style.height = wide() ? '' : `${tall}px`; main.style.visibility = full || extra || wide() ? '' : 'hidden'; mark(grip, 'aria-expanded', full); say(grip, full ? 'Show less' : 'Show more'); grip.hidden = !full && whole() - peek() < 8; }
   function turn(to) { full = to; fit(); sized(); }
 
   band.addEventListener('pointerdown', e => { if (wide() || e.target.closest('button:not(.grip)') || e.button) return; held = { y: e.clientY, h: root.offsetHeight, moved: false, at: e.timeStamp }; band.setPointerCapture(e.pointerId); });
@@ -37,8 +37,8 @@ export function cardFrame({ root, wide, still, sized }) {
       if (fresh || changed.some(Boolean)) { if (fresh && !still) { root.classList.add('held'); fit(); root.offsetHeight; root.classList.remove('held'); } else if (!held) fit(); }
       return changed[0];
     },
-    /** On phones: the sheet at full height (while a field is typed in, above the keyboard), or back to its peek. */
-    grow(on) { if (!wide() && !root.hidden) turn(on); },
-    hide() { root.hidden = true; full = false; }, fit,
+    /** While a field is typed in, its suggestions get all the room there is: on phones the sheet stands as high as it can, on top of the keyboard. */
+    grow(on) { if (root.hidden || on === typing) return; typing = on; root.classList.toggle('typing', on); if (!wide()) turn(on); },
+    hide() { root.hidden = true; full = typing = false; root.classList.remove('typing'); }, fit,
   };
 }

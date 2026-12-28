@@ -1,5 +1,5 @@
 // A text field with a list of suggestions under it: arrow keys, Enter and Escape work as one expects.
-import { html, fill, mark } from './dom.js';
+import { html, fill, mark, tell } from './dom.js';
 import { search } from '../lib/search.js';
 
 const named = r => r.sys.stations[r.i][0];
@@ -11,7 +11,7 @@ export function finder({ input, list, options, opened = () => {}, closed = () =>
   let found = [], at = -1, open = false;
   const show = () => {
     found = options(input.value); at = input.value.trim() && found.length ? 0 : -1;
-    fill(list, found.length ? found.map((f, n) => html`<li role="option" id="${list.id}-${n}" data-n="${n}" class="${f.apart ? 'apart' : ''}">${f.body}</li>`) : html`<li class="none">No station by that name.</li>`); point();
+    fill(list, found.length ? found.map((f, n) => html`<li role="option" id="${list.id}-${n}" data-n="${n}" class="${f.apart ? 'apart' : ''}">${f.body}</li>`) : html`<li class="none">No station by that name.</li>`); tell(found.length ? '' : 'No station by that name.'); point();
   };
   const point = () => { for (const li of list.children) mark(li, 'aria-selected', +li.dataset.n === at); if (at < 0) input.removeAttribute('aria-activedescendant'); else { mark(input, 'aria-activedescendant', `${list.id}-${at}`); list.children[at]?.scrollIntoView({ block: 'nearest' }); } };
   const set = on => { if (on === open) return; open = on; list.hidden = !on; mark(input, 'aria-expanded', on); on ? opened() : closed(); };

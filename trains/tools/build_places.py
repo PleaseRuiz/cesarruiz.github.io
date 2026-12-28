@@ -6,19 +6,20 @@ PLACES.pkl holds the place names of the Bay Area from the public Overture Maps f
 dicts with geometry (a WKB point), names, subtype and population. Only the towns' positions are taken from it; which places are named,
 how strongly, and where the waters, islands and heights lie is the hand-checked list below.
 
-Each entry: name, p [lon, lat], kind (town, water, height, island, land), rank (0 seen from afar .. 3 only close up).
+Each entry: name, p [lon, lat], kind (town, water, height, island, land), rank (0 seen from afar .. 3 only close up), and side where the
+name does not stand in the middle of its point.
 """
 import argparse, json, os, pickle, struct
 
 TOWNS = {
-    0: ['San Francisco', 'Oakland', 'San Jose', 'Sacramento', 'Santa Rosa'],
+    0: ['Oakland', 'San Jose', 'Sacramento', 'Santa Rosa'],
     1: ['Berkeley', 'Fremont', 'Palo Alto', 'Vallejo', 'Napa', 'Livermore', 'Concord', 'Hayward', 'San Mateo', 'San Rafael', 'Petaluma', 'Fairfield', 'Santa Cruz', 'Gilroy', 'Davis'],
     2: ['Richmond', 'Alameda', 'San Leandro', 'Walnut Creek', 'Redwood City', 'Mountain View', 'Sunnyvale', 'Santa Clara', 'Novato', 'Half Moon Bay', 'Sausalito', 'Pacifica', 'Morgan Hill', 'Sonoma', 'Benicia', 'Milpitas',
         'Tracy', 'Vacaville'],
     3: ['Mill Valley', 'Tiburon', 'Emeryville', 'Cupertino', 'Los Gatos', 'Martinez', 'Orinda', 'Danville', 'Pleasanton', 'Newark', 'Foster City', 'Brisbane', 'Crockett'],
 }
 OTHERS = [  # name, lon, lat, kind, rank
-    ('Stockton', -121.290, 37.958, 'town', 0), ('Pacific Ocean', -122.90, 37.42, 'water', 0), ('San Francisco Bay', -122.262, 37.665, 'water', 1), ('San Pablo Bay', -122.405, 38.062, 'water', 1), ('Suisun Bay', -122.060, 38.065, 'water', 2),
+    ('Stockton', -121.290, 37.958, 'town', 0), ('San Francisco', -122.513, 37.766, 'town', 0), ('Pacific Ocean', -122.90, 37.42, 'water', 0), ('San Francisco Bay', -122.262, 37.665, 'water', 1), ('San Pablo Bay', -122.405, 38.062, 'water', 1), ('Suisun Bay', -122.060, 38.065, 'water', 2),
     ('Golden Gate', -122.497, 37.814, 'water', 1), ('Monterey Bay', -121.93, 36.80, 'water', 1), ('Richardson Bay', -122.481, 37.872, 'water', 3), ('Tomales Bay', -122.8955, 38.1625, 'water', 2),
     ('Drakes Bay', -122.92, 37.99, 'water', 2), ('Bodega Bay', -123.02, 38.275, 'water', 2), ('Carquinez Strait', -122.175, 38.041, 'water', 3), ('Lake Berryessa', -122.225, 38.585, 'water', 2),
     ('Lake Merritt', -122.2575, 37.8035, 'water', 3), ('San Leandro Bay', -122.217, 37.752, 'water', 3),
@@ -31,6 +32,7 @@ OTHERS = [  # name, lon, lat, kind, rank
     ('Napa Valley', -122.385, 38.445, 'land', 2), ('Sonoma Valley', -122.505, 38.345, 'land', 3), ('Livermore Valley', -121.830, 37.705, 'land', 3), ('Central Valley', -121.250, 38.250, 'land', 1), ('The Delta', -121.590, 38.090, 'land', 2),
     ('Golden Gate Park', -122.4830, 37.7694, 'land', 3), ('Presidio', -122.4662, 37.7989, 'land', 3),
 ]
+SIDE = {'San Francisco': 'right'}  # names that end at their point: the city is full of lines, so its name stands over the ocean beside it
 
 
 def main():
@@ -48,6 +50,9 @@ def main():
             else:
                 missing.append(name)
     out += [{'name': n, 'p': [x, y], 'kind': kind, 'rank': rank} for n, x, y, kind, rank in OTHERS]
+    for x in out:
+        if x['name'] in SIDE:
+            x['side'] = SIDE[x['name']]
     with open(os.path.join(args.out, 'places.json'), 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, separators=(',', ':'))
     print(f'{len(out)} places' + (f'; not found: {", ".join(missing)}' if missing else ''))

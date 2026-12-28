@@ -9,11 +9,12 @@ import { bundles } from './lib/bundles.js';
 import { liveFeeds } from './lib/live.js';
 import { serviceAlerts } from './lib/alerts.js';
 import { search, words } from './lib/search.js';
+import { json } from './lib/get.js';
 import { makeScene } from './map/scene.js';
 import { trainsLayer } from './map/trains.js';
 import { landmarksLayer } from './map/landmarks.js';
 import { rider } from './map/ride.js';
-import { html, fill, say, mark } from './ui/dom.js';
+import { html, fill, say, mark, tell } from './ui/dom.js';
 import { finder, stations } from './ui/find.js';
 import { legend } from './ui/plate.js';
 import { dayStrip } from './ui/day.js';
@@ -26,7 +27,7 @@ import { rideBar, scenic } from './ui/bar.js';
 import { about } from './ui/about.js';
 
 const $ = id => document.getElementById(id), body = document.body, root = document.documentElement;
-const roomy = matchMedia('(min-width: 701px) and (min-height: 481px)'), touch = matchMedia('(pointer: coarse)'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const roomy = matchMedia('(min-width: 701px) and (min-height: 481px)'), beside = matchMedia('(min-width: 701px), (min-width: 560px) and (max-height: 480px)'), touch = matchMedia('(pointer: coarse)'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const framed = (() => { try { return self !== top; } catch { return true; } })();
 const saved = (() => { try { return JSON.parse(localStorage.getItem('trains')) || {}; } catch { return {}; } })();
 const save = () => { try { localStorage.setItem('trains', JSON.stringify({ off: [...off], look })); } catch { /* private window or preview: nothing is kept */ } };
@@ -66,9 +67,12 @@ function toggle(key) {
 /** One plain line at the top, for the few things that need saying. */
 let hush = 0;
 function word(text, secs = 9) { $('word').textContent = text; $('word').hidden = false; clearTimeout(hush); hush = setTimeout(() => { $('word').hidden = true; }, secs * 1000); }
+/** Says what is wrong where the map would be, for as long as there is none. */
+let bare = 'The map is still loading.';
+function without(text) { bare = text; $('map').textContent = text; $('map').classList.add('none', 'ready'); }
 
 // --- cards ---------------------------------------------------------------------------------------------------------------------
-const card = cardFrame({ root: $('card'), wide: () => innerWidth > 700, still, sized: () => { root.style.setProperty('--sheet', card.height + 'px'); reveal(); } });
+const card = cardFrame({ root: $('card'), wide: () => beside.matches, still, sized: () => { root.style.setProperty('--sheet', card.height + 'px'); reveal(); } });
 const nameOf = c => c.kind === 'train' ? 'the train' : c.kind === 'station' ? c.sys.stations[c.i][0] : c.kind === 'trip' ? 'the trip' : 'the notices';
 /** What the shown card is about: a place on the map, or null. */
 const subject = c => c?.kind === 'train' ? trains.spot(c.run)?.p : c?.kind === 'station' ? [c.sys.stations[c.i][1], c.sys.stations[c.i][2]] : null;
@@ -76,23 +80,23 @@ const nearby = (sys, i) => { const [r] = search(loaded(), sys.stations[i][0], { 
 
 const trip = tripPlanner({
   systems: loaded, now: () => ({ t: clock.now(), live: clock.live }), near: () => middle(), here: !framed && navigator.geolocation ? go => locate(p => go({ at: p, name: 'Where you are' })) : null,
-  chosen(j, fresh) { scene.mark({ journey: j }); if (j && fresh) seeTrip(j); }, changed: () => { if (cards[cards.length - 1]?.kind === 'trip') draw(); }, typing: on => card.grow(on),
+  keyed: () => keyed, chosen(j, fresh) { scene.mark({ journey: j }); if (j && fresh) seeTrip(j); if (fresh && trip.ends.from && trip.ends.to) tell(trip.words()); }, changed: () => { if (cards[cards.length - 1]?.kind === 'trip') draw(); }, typing: on => card.grow(on),
 });
 function draw(how = {}) {
   const c = cards[cards.length - 1]; if (!c) return; const t = clock.now(), replay = !clock.live;
   const parts = c.kind === 'train' ? trainCard(c.run, { t, replay, out: runs.includes(c.run) || (off.has(c.run.sys.key) && out([c.run], t).length > 0) }) : c.kind === 'trip' ? trip.card() : c.kind === 'notices' ? noticesCard(notices.list(), systems.get('bart'))
     : stationCard(c, { t, replay, alerts: c.sys.key === 'bart' ? notices.list().filter(a => a.stations.includes(c.sys.stations[c.i][3])) : [] });
   const wire = card.draw(parts, { ...how, behind: cards.length > 1 ? nameOf(cards[cards.length - 2]) : null });
-  if (c.kind === 'trip' && wire) trip.wire(card.top);
+  if (how.fresh) $('card').scrollTop = 0; if (c.kind === 'trip' && wire) trip.wire(card.top);
   if (c.kind === 'train') { const y = moveAlong(card.main.querySelector('.stops'), c.run, t); if (how.fresh) card.main.scrollTop = Math.max(0, y - 90); }
 }
 /** Shows a card; the one before stays behind it. alone: a new start, nothing behind. */
 function open(c, { alone = false, fly = false } = {}) {
-  const keys = body.contains(document.activeElement) && document.activeElement !== body && !document.activeElement.closest('#map'), was = cards[cards.length - 1];
+  const keys = body.contains(document.activeElement) && document.activeElement !== body && !document.activeElement.closest('#map'), was = cards[cards.length - 1]; wanted = '';
   if (!cards.length) card.from = document.activeElement; if (c.kind === 'station' && !c.others) c.others = nearby(c.sys, c.i);
   if (alone || (was?.kind === c.kind && c.kind !== 'station')) cards = cards.filter(x => !alone && x.kind !== c.kind); cards = [...cards.filter(x => !(x.kind === c.kind && x.run === c.run && x.i === c.i && x.sys === c.sys)), c].slice(-4);
   fold(); body.classList.add('carded'); draw({ fresh: true }); outline(); root.style.setProperty('--sheet', card.height + 'px');
-  if (fly) flyTo(subject(c), c.kind === 'train' ? 14.6 : 13.6); else reveal();
+  if (fly) visit(c); else reveal();
   if (keys && (c.kind !== 'trip' || (trip.ends.from && trip.ends.to))) card.name.focus({ preventScroll: true });
   const t = clock.now(); say($('said'), c.kind === 'train' ? inWords(c.run, t, !clock.live) : c.kind === 'station' ? stationWords(c, t) : c.kind === 'trip' ? trip.words() : `${notices.list().length} notices`);
   link(c);
@@ -107,13 +111,15 @@ function shut() {
 $('card').addEventListener('away', shut);
 
 // --- moving the map ------------------------------------------------------------------------------------------------------------
-const pads = () => roomy.matches ? { left: innerWidth > 1040 ? 376 : 16, right: 16, top: innerWidth > 1040 ? 16 : 120, bottom: 110 } : { left: 0, right: 0, top: 60, bottom: 66 };
+const pads = () => roomy.matches ? { left: 386, right: 16, top: 16, bottom: 110 } : { left: 0, right: 0, top: 60, bottom: 66 };
 const middle = () => { const { map } = scene; return map && map.getZoom() > 10.5 ? map.getCenter().toArray() : null; };
 /** The part of the window no panel covers: [left, top, right, bottom]. */
-const free = () => { const p = pads(); return roomy.matches ? [innerWidth > 700 && innerWidth <= 1040 ? 16 : p.left, p.top, innerWidth - (cards.length ? 404 : 16), innerHeight - p.bottom] : [0, p.top, innerWidth - (cards.length && innerWidth > 700 ? Math.min(400, innerWidth * .52) + 8 : 0), Math.max(p.top + 120, innerHeight - Math.max(cards.length ? 8 : p.bottom, card.height))]; };
+const free = () => { const p = pads(); const drawn = innerWidth <= 1040 && cards.length; /* the plate has drawn in its list */ return roomy.matches ? [drawn ? 16 : p.left, drawn ? 140 : p.top, innerWidth - (cards.length ? 404 : 16), innerHeight - p.bottom] : [0, p.top, innerWidth - (cards.length && beside.matches ? Math.min(400, innerWidth * .52) + 8 : 0), Math.max(p.top + 120, innerHeight - Math.max(cards.length ? 8 : p.bottom, card.height))]; };
 /** How far the middle of the free part lies from the middle the map aims at. */
 const aside = () => { const [l, t, r, b] = free(), p = scene.map.getPadding(); return [(l + r) / 2 - (p.left + innerWidth - p.right) / 2, (t + b) / 2 - (p.top + innerHeight - p.bottom) / 2]; };
 function flyTo(p, zoom) { const { map } = scene; if (map && p) map.flyTo({ center: p, zoom: Math.max(zoom, Math.min(map.getZoom(), 16)), pitch: Math.max(map.getPitch(), 50), offset: aside(), duration: still ? 0 : 2200, essential: true }); }
+/** Flies to what a card is about. */
+function visit(c) { if (c.kind !== 'trip') flyTo(subject(c), c.kind === 'train' ? 14.6 : 13.6); else if (trip.journey) seeTrip(trip.journey); }
 /** Slides the map over if a panel hides what the card is about. */
 function reveal() {
   const { map } = scene, p = subject(cards[cards.length - 1]); if (!map || !p || ride.run) return; const q = map.project(p), [l, t, r, b] = free();
@@ -121,14 +127,17 @@ function reveal() {
 }
 function seeTrip(j) {
   const points = j.legs.flatMap(l => l.kind === 'walk' ? [l.from.p, l.to.p] : Array.from({ length: 13 }, (_, n) => along(l.run.track, l.run.pat.d[l.from] + n / 12 * (l.run.pat.d[l.to] - l.run.pat.d[l.from])).p));
-  if (points.length) { const [l, t, r, b] = free(); scene.see(points, { padding: { left: l, top: t, right: innerWidth - r, bottom: innerHeight - b + 24 }, duration: 1600 }); }
+  if (points.length) { const [l, t, r, b] = free(); scene.see(points, { padding: { left: l, top: t, right: innerWidth - r + (roomy.matches ? 110 : 20), bottom: innerHeight - b + 24 }, duration: 1600 }); }
 }
 function locate(found) {
   word('Asking where you are.', 20);
   navigator.geolocation.getCurrentPosition(({ coords: { longitude: x, latitude: y } }) => { if (x < -123.6 || x > -120.8 || y < 36.5 || y > 39.1) return word('You are too far from the Bay for this map.'); $('word').hidden = true; found([x, y]); }, () => word('This browser did not say where you are.'), { timeout: 15000, maximumAge: 120000 });
 }
 let homely = null;
-function home(duration) { scene.home({ padding: pads(), ...(duration !== undefined && { duration }) }); homely = null; $('home').hidden = true; scene.map?.once('moveend', () => { const m = scene.map; homely = { c: m.project(m.getCenter()), at: m.getCenter(), zoom: m.getZoom(), turn: m.getBearing() }; }); }
+function home(duration) {
+  const m = scene.map, there = () => { homely = { c: m.project(m.getCenter()), at: m.getCenter(), zoom: m.getZoom(), turn: m.getBearing() }; };
+  scene.home({ padding: pads(), ...(duration !== undefined && { duration }) }); homely = null; $('home').hidden = true; if (m) m.isMoving() ? m.once('moveend', there) : there();
+}
 function strayed() { const m = scene.map; if (!homely || ride.run) return; const q = m.project(homely.at); $('home').hidden = Math.abs(m.getZoom() - homely.zoom) < .5 && Math.hypot(q.x - homely.c.x, q.y - homely.c.y) < innerWidth * .2 && Math.abs(((m.getBearing() - homely.turn) % 360 + 540) % 360 - 180) < 25; }
 
 // --- riding along --------------------------------------------------------------------------------------------------------------
@@ -140,8 +149,8 @@ function board(run) {
 }
 /** Off the train: the panels come back, with the card of the train that was ridden. */
 function alight() {
-  const { run } = ride; ride.stop(); body.classList.remove('riding'); $('bar').hidden = true; $('word').hidden = true; const { map } = scene; if (!map) return;
-  map.easeTo({ padding: pads(), pitch: Math.min(map.getPitch(), 60), duration: still ? 0 : 600 }); if (run) open({ kind: 'train', run }, { alone: cards[cards.length - 1]?.run !== run }); strayed();
+  const { run } = ride, keys = $('bar').contains(document.activeElement); ride.stop(); body.classList.remove('riding'); $('bar').hidden = true; $('word').hidden = true; const { map } = scene; if (!map) return;
+  map.easeTo({ padding: pads(), pitch: Math.min(map.getPitch(), 60), duration: still ? 0 : 600 }); if (run) open({ kind: 'train', run }, { alone: cards[cards.length - 1]?.run !== run }); if (keys) card.name.focus({ preventScroll: true }); strayed();
 }
 /** While taking off, the middle of the picture slides from the part beside the panels to the middle of the window. */
 function widen() { const x = Math.min(1, (performance.now() - boarded) / (still ? 1 : 1500)), f = 1 - x * x * (3 - 2 * x); if (before) { scene.map.setPadding(Object.fromEntries(Object.entries({ left: 0, right: 0, top: 0, bottom: 0, ...before }).map(([k, v]) => [k, v * f]))); if (x === 1) before = null; } }
@@ -150,17 +159,24 @@ function widen() { const x = Math.min(1, (performance.now() - boarded) / (still 
 const at = d => ({ sys: systems.get(d.sys), i: +d.i });
 const press = {
   system: d => toggle(d.key), shut, back, notices: () => open({ kind: 'notices' }, { alone: true }), home: () => home(),
-  scenic() { const run = scenic(runs, trains.spot, clock.now(), press.last, root.dataset.look === 'night'); if (!run || !scene.map) return word('No train to ride right now.'); press.last = run; fold(); board(run); }, last: null,
-  about() { about($('about'), { systems, feeds, t: clock.real(), look }); $('about').showModal(); $('about').querySelector('.text').scrollTop = 0; },
+  scenic() { if (!scene.map) return word(bare); const run = scenic(runs, trains.spot, clock.now(), press.last, root.dataset.look === 'night'); if (!run) return word('No train to ride right now.'); press.last = run; fold(); board(run); }, last: null,
+  about() { about($('about'), { systems, feeds, t: clock.real(), look }); $('about').showModal(); $('about').querySelector('.text').scrollTop = 0; }, unabout: () => $('about').close(),
   station: d => open({ kind: 'station', ...at(d) }), run: d => { const run = runBy(d.key); if (run) open({ kind: 'train', run }); },
-  ride: () => board(cards[cards.length - 1].run), alight, zoom() { const { run } = cards[cards.length - 1]; if (off.has(run.sys.key)) toggle(run.sys.key); flyTo(subject({ kind: 'train', run }), 14.6); },
+  ride: () => scene.map ? board(cards[cards.length - 1].run) : word(bare), alight, zoom() { if (!scene.map) return word(bare); const { run } = cards[cards.length - 1]; if (off.has(run.sys.key)) toggle(run.sys.key); flyTo(subject({ kind: 'train', run }), 14.6); },
   from(d) { open({ kind: 'trip' }); trip.set('from', at(d)); }, to(d) { open({ kind: 'trip' }); trip.set('to', at(d)); }, swap: () => trip.swap(), way: d => trip.choose(+d.n),
-  search() { fold(); body.classList.add('searching'); $('plate').classList.add('searching'); find.start(); }, lines() { fold(); body.classList.add('open'); $('plate').classList.add('open'); plate(); }, day() { fold(); if (cards.length) shut(); body.classList.add('strip'); strip.tick(clock.now()); }, fold: () => { find.close(); fold(); },
+  search() { fold(); body.classList.add('searching'); $('plate').classList.add('searching'); find.start(); }, lines() { fold(); body.classList.add('open'); $('plate').classList.add('open'); plate(); $('lines').querySelector('button').focus({ preventScroll: true }); },
+  day() { fold(); if (cards.length) shut(); body.classList.add('strip'); strip.tick(clock.now()); $('day').querySelector('.ribbon').focus({ preventScroll: true }); }, fold: leave,
   credits() { $('credit').classList.add('unfolded'); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) press[b.dataset.do](b.dataset); });
 /** On phones: puts away whatever sheet is open besides the card. */
 function fold() { for (const c of ['open', 'searching']) { body.classList.remove(c); $('plate').classList.remove(c); } body.classList.remove('strip'); plate(); }
+
+/** Puts a sheet away by hand. Whoever uses the keyboard is back at the button that opened it. */
+function leave() {
+  const n = ['searching', 'open', 'strip'].findIndex(c => body.classList.contains(c)), at = document.activeElement, lost = at === body || $('plate').contains(at) || $('day').contains(at);
+  find.close(); fold(); if (n >= 0 && lost && !roomy.matches) $('dock').children[n].focus({ preventScroll: true });
+}
 
 const find = finder({
   input: $('find'), list: $('found'), opened() { $('plate').classList.add('searching'); body.classList.add('searching'); }, closed() { $('find').value = ''; $('plate').classList.remove('searching'); body.classList.remove('searching'); },
@@ -174,7 +190,7 @@ const find = finder({
 });
 addEventListener('keydown', e => {
   const typing = e.target.closest?.('input, dialog'), { run } = ride; // a field with its list open keeps Escape to itself
-  if (e.key === 'Escape' && !e.target.closest?.('dialog')) { if (run) alight(); else if (cards.length) shut(); else fold(); }
+  if (e.key === 'Escape' && !e.target.closest?.('dialog')) { if (run) alight(); else if (cards.length) shut(); else leave(); }
   else if (e.key === '/' && !typing && !run && !e.ctrlKey && !e.metaKey) { e.preventDefault(); press.search(); }
   else if (run && !typing && (e.key === '+' || e.key === '=' || e.key === '-')) ride.closer(e.key === '-' ? 1 / 1.3 : 1.3);
 });
@@ -223,9 +239,12 @@ const strip = dayStrip({ root: $('day'), clock, moved() { due = 0; tick(); } });
 let ticked = 0, looked = 0;
 /** The furniture's turn: once a second, more often while the day runs fast. */
 function tick() { const t = clock.now(); strip.tick(t); light(t); plate(); if (ride.run) { if (fill($('bar'), rideBar(ride.run, t), true)) root.style.setProperty('--bar', $('bar').offsetHeight + 'px'); } else draw({ gently: true }); if (cards[cards.length - 1]?.kind === 'trip' && performance.now() - looked > (clock.live ? 30000 : 900)) { looked = performance.now(); trip.look(); } }
+let part = { of: null, keys: null };
+/** The trains of a planned trip, by their keys. */
+function keysOf(j) { if (j !== part.of) part = { of: j, keys: j && new Set(j.legs.filter(l => l.kind === 'ride').map(l => l.run.key)) }; return part.keys; }
 function frame(ms) {
   requestAnimationFrame(frame); const t = clock.now(); if (t > due || t < due - 16) muster(t); dim(ms);
-  trains.frame(t, { picked: cards[cards.length - 1]?.kind === 'train' ? cards[cards.length - 1].run : null, ridden: ride.run });
+  const c = cards[cards.length - 1]; trains.frame(t, { picked: c?.kind === 'train' ? c.run : null, ridden: ride.run, planned: c?.kind === 'trip' && !ride.run ? keysOf(trip.journey) : null });
   if (ride.run) { widen(); ride.frame(performance.now() / 1000); }
   if (ms - ticked > (clock.speed > 1 ? 120 : 1000) || ms < ticked) { ticked = ms; tick(); }
   watch(ms);
@@ -238,15 +257,19 @@ function watch(ms) {
 }
 
 // --- making the map ---------------------------------------------------------------------------------------------------------------
+let short = false;
 async function stage() {
-  scene = await makeScene($('map'), { base: 'scenery/', still, narrow: !roomy.matches, terrain: true });
+  scene = await makeScene($('map'), { base: 'scenery/', still, narrow: !roomy.matches, terrain: true, missed() { if (!short) word(navigator.onLine ? 'Part of the map did not load. Reload the page to try again.' : 'Without a connection the map shows only what this browser has kept.', 15); short = true; } });
   const { map } = scene; map.getCanvas().setAttribute('aria-label', 'Map. Arrow keys move it, plus and minus change the distance.');
   sights = landmarksLayer({ map, height: scene.height }); const height = p => Math.max(scene.height(p), sights.deck(p)); // trains cross on the bridges, not on the water below
   trains = trainsLayer({ map, bundle, height, still });
   const put = () => { for (const [layer, slot] of [[sights.layer, scene.slots.landmarks], [trains.layer, scene.slots.trains]]) if (!map.getLayer(layer.id)) map.addLayer(layer, slot); };
-  put(); map.on('webglcontextrestored', () => map.once('style.load', put));
+  put(); let away = 0;
+  map.on('webglcontextlost', () => { $('map').classList.add('away'); away = setTimeout(() => word('The map has stopped. Reload the page to see it again.', 3600), 8000); });
+  map.on('webglcontextrestored', () => { clearTimeout(away); map.once('style.load', () => { $('map').classList.remove('away'); put(); scene.again(); outline(); }); });
   ride = rider({ map, spot: run => trains.spot(run), height, still, dragged: alight, done: alight });
   home(0); if (off.size) scene.show(keysOn()); scene.draw(bundle, loaded()); paint(dark); due = 0;
+  if (cards.length) { outline(); setTimeout(() => { if (cards.length && !ride.run) visit(cards[cards.length - 1]); }, 100); } // opened before there was a map
   map.on('click', e => {
     const run = trains.hit(e.point, touch.matches ? 18 : 10), s = !run && scene.hit(e.point), far = !run && !s && trains.hit(e.point, 26); find.close(); if (ride.run) return; fold();
     if (run || far) open({ kind: 'train', run: run || far }, { alone: true }); else if (s) open({ kind: 'station', ...s }, { alone: true }); else if (cards.length && cards[cards.length - 1].kind !== 'trip') shut();
@@ -259,21 +282,41 @@ async function stage() {
 // --- loading --------------------------------------------------------------------------------------------------------------------
 let ready = false; const lost = new Set();
 const pause = () => new Promise(r => (window.requestIdleCallback || (f => setTimeout(f, 60)))(r, { timeout: 1500 }));
+/** Brings the timetables of these railroads. What has come is on the map at the latest three seconds after the first, whatever the others do. */
 async function load(list) {
-  const got = await Promise.allSettled(list.map(async s => { const r = await fetch(`data/${s.key}.json`); if (!r.ok) throw Error(s.name); systems.set(s.key, system(s, await r.json())); })), missing = list.filter((s, i) => got[i].status === 'rejected');
-  if (missing.length) { word(`${missing.map(s => s.name).join(' and ')} did not load. Reload the page to try again.`, 20); for (const s of missing) lost.add(s.key); }
-  for (const s of list) if (systems.has(s.key)) feeds.want(s.key, !off.has(s.key));
+  let soon = 0, joined = 0, got = 0;
+  await Promise.all(list.map(async s => {
+    try { systems.set(s.key, system(s, await json(`data/${s.key}.json`))); feeds.want(s.key, !off.has(s.key)); got++; soon ||= setTimeout(() => { soon = 0; joined = got; join(); }, 3000); } catch { lost.add(s.key); }
+  }));
+  clearTimeout(soon); if (joined < got || !got) join();
+  const missing = list.filter(s => lost.has(s.key)); if (missing.length) word(`${missing.map(s => s.name).join(' and ')} did not load. Reload the page to try again.`, 20);
 }
-async function join() { sides = bundles(loaded()); scene.draw(bundle, loaded()); strip.show(shown()); muster(clock.now()); tick(); find.refresh(); follow(); }
+function join() { sides = bundles(loaded()); scene.draw(bundle, loaded()); strip.show(shown()); muster(clock.now()); tick(); find.refresh(); follow(); if (loaded().length) { feeds.start(); notices.start(); } }
 
 async function begin() {
   furnish(); light(clock.now()); strip.tick(clock.now()); requestAnimationFrame(frame);
-  const first = load(SYSTEMS.filter(s => s.core)).then(join), map = stage().catch(() => { $('map').classList.add('ready'); word('The map needs WebGL, which this browser does not offer. The station boards work: search for a station.', 60); });
-  await first; feeds.start(); notices.start(); await map; await pause();
-  await load(SYSTEMS.filter(s => !s.core)); await pause(); await join(); ready = true;
+  const most = secs => new Promise(r => setTimeout(r, secs * 1000)), first = load(SYSTEMS.filter(s => s.core));
+  const map = stage().catch(e => { console.error(e); without(window.maplibregl ? 'The map needs WebGL, which this browser does not offer. The station boards work: search for a station.' : 'The map did not load. Reload the page to try again. The station boards work without it.'); });
+  await Promise.race([Promise.all([first, map]), most(10)]); await pause(); // the first picture has the connection to itself, for a while
+  await load(SYSTEMS.filter(s => !s.core)); await first; ready = true;
   if (location.protocol === 'https:' && !framed && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => setTimeout(() => r.active?.postMessage([location.pathname, ...performance.getEntriesByType('resource').map(e => e.name)].map(u => new URL(u, location).href)), 4000)).catch(quiet);
 }
-roomy.addEventListener('change', () => { furnish(); fold(); card.fit(); scene.map?.setPadding(pads()); }); touch.addEventListener('change', furnish); addEventListener('resize', () => { card.fit(); strip.tick(clock.now()); });
+let keyed = false; // the keyboard was used last, not a finger or the mouse
+addEventListener('keydown', () => { keyed = true; }, true); addEventListener('pointerdown', () => { keyed = false; }, true);
+/** An on-screen keyboard covers the page without telling it; and while someone has enlarged the whole page, fingers on the map move the page, or there would be no way back. */
+function viewed() {
+  const { scale, height, offsetTop } = visualViewport, plain = scale < 1.02; body.classList.toggle('enlarged', !plain);
+  root.style.setProperty('--keys', `${plain ? Math.max(0, Math.round(innerHeight - height - offsetTop)) : 0}px`); root.style.setProperty('--pan', `${plain ? Math.round(offsetTop) : 0}px`); card.fit();
+}
+if (window.visualViewport) for (const e of ['resize', 'scroll']) visualViewport.addEventListener(e, viewed);
+roomy.addEventListener('change', () => { furnish(); fold(); card.fit(); scene.map?.setPadding(pads()); }); touch.addEventListener('change', furnish);
+let sized = 0, across = innerWidth;
+addEventListener('resize', () => {
+  card.fit(); strip.tick(clock.now()); if (innerWidth === across) return; across = innerWidth; clearTimeout(sized); // not for a keyboard or an address bar, which only change the height
+  sized = setTimeout(() => { const c = cards[cards.length - 1]; if (c && !ride.run) c.kind === 'trip' ? visit(c) : reveal(); }, 350); // a phone turned on its side: what the card is about comes out from under it
+});
+let paused = 0; // a replay does not run on where nobody sees it
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (!clock.live && clock.speed) { paused = clock.speed; clock.play(0); } } else if (paused) { if (!clock.live && !clock.speed) clock.play(paused); paused = 0; } });
 begin();
 
 /** The insides, for testing from the console. */

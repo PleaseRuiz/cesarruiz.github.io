@@ -27,6 +27,7 @@
 <link rel="modulepreload" href="lib/day.js">
 <link rel="modulepreload" href="lib/engine.js">
 <link rel="modulepreload" href="lib/geo.js">
+<link rel="modulepreload" href="lib/get.js">
 <link rel="modulepreload" href="lib/live.js">
 <link rel="modulepreload" href="lib/look.js">
 <link rel="modulepreload" href="lib/planner.js">
@@ -83,11 +84,16 @@
 
 <div id="map"></div>
 <button class="panel home" id="home" data-do="home" hidden>Whole Bay</button>
-<div class="credit" id="credit"><button data-do="credits" aria-expanded="false">Credits</button><p>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a><span id="amtraker">, Amtrak positions: <a href="https://amtraker.com" target="_blank" rel="noopener">Amtraker</a></span></p></div>
+<div class="credit" id="credit"><button data-do="credits" aria-expanded="false">Credits</button><p><span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></span><span id="amtraker">, <span>Amtrak positions: <a href="https://amtraker.com" target="_blank" rel="noopener">Amtraker</a></span></span></p></div>
 <div class="tip" id="tip" aria-hidden="true" hidden></div>
 <p class="panel word" id="word" role="alert" hidden></p>
 <p class="hidden" id="said" role="status" aria-live="polite"></p>
 
-<dialog class="about" id="about" aria-labelledby="about-name"><div class="text"></div><form method="dialog"><button class="shut" aria-label="Close"></button></form></dialog>
+<dialog class="about" id="about" aria-labelledby="about-name"><div class="text"></div><button class="shut" data-do="unabout" aria-label="Close"></button></dialog>
 <noscript><p class="panel word">This map needs JavaScript.</p></noscript>
+<script>// Should one of the scripts not arrive, nobody else would say so.
+(function () {
+  function check() { var p = document.getElementById('word'); if (!window.trains) { p.textContent = 'The page did not load completely. Reload it to try again.'; p.hidden = false; } }
+  addEventListener('load', check); setTimeout(check, 40000);
+})();</script>
 </body></html>

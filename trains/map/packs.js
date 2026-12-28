@@ -1,14 +1,15 @@
 // Map tiles out of bundles (see tools/pack.py). Teaches MapLibre addresses such as bay://relief/9/81/197.
+import { bytes as fetched, json } from '../lib/get.js';
+
 const LIMIT = 90e6; // bytes of bundles kept in memory
 
 /** Call once before making the map. base: address of the scenery folder, ending in '/'. Gives back the contents of its index.json. */
-export async function packs(maplibregl, base, get = fetch) {
-  const r = await get(base + 'index.json'); if (!r.ok) throw Error('scenery index: HTTP ' + r.status);
-  const index = await r.json(), held = new Map(); let size = 0;
+export async function packs(maplibregl, base) {
+  const index = await json(base + 'index.json', { idle: 10, waits: [1, 3] }), held = new Map(); let size = 0;
   async function load([file, bytes]) {
     let p = held.get(file);
     if (p) { held.delete(file); held.set(file, p); return p; } // most recently used last
-    p = get(base + file).then(r => { if (!r.ok) throw Error(file + ': HTTP ' + r.status); return r.arrayBuffer(); }).then(b => {
+    p = fetched(base + file).then(b => {
       const n = new DataView(b).getUint32(4, true); return { b, start: 8 + n, head: JSON.parse(new TextDecoder().decode(new Uint8Array(b, 8, n))) };
     });
     held.set(file, p); size += bytes; p.catch(() => { if (held.get(file) === p) { held.delete(file); size -= bytes; } });

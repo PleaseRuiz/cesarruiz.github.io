@@ -7,7 +7,7 @@ import { nearest, hav } from '../lib/geo.js';
 import { rollingStock, MATERIAL } from './models.js';
 
 const C = 40075016.686, STEP = 30, EACH = 24, MOST = 48, SEAMS = .3; // metres round the equator; metres between height samples; numbers a car; cars a train; gap between cars, in car widths
-const KINDS = 12, LIVE = 1, PICKED = 2, FRONT = 4, BACK = 8, BOAT = 16, SEAM = 32, SEAM2 = 64, INSIDE = 128;
+const KINDS = 12, LIVE = 1, PICKED = 2, FRONT = 4, BACK = 8, BOAT = 16, SEAM = 32, SEAM2 = 64, INSIDE = 128, RIDDEN = 256;
 const NONE = [], clamp = (x, a, b) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => (x = clamp((x - a) / (b - a), 0, 1), x * x * (3 - 2 * x));
 const pick = (table, z) => { // value at zoom z from [zoom, value] pairs
   if (z <= table[0][0]) return table[0][1];
@@ -16,8 +16,8 @@ const pick = (table, z) => { // value at zoom z from [zoom, value] pairs
 };
 // The least length and width on the screen, in pixels by zoom. Close up the true size is larger than these and takes over.
 const LEAST = {
-  rail: { long: [[7, 15], [9, 20], [11, 23], [14, 25], [15.5, 0]], wide: [[7, 3.6], [9, 4.4], [11, 5.2], [13, 6.2], [14, 6.2], [15.6, 3.2]] },
-  light: { long: [[8.5, 2.6], [9.5, 3], [10.3, 6], [11, 9], [13, 13], [14.2, 15], [15.6, 8]], wide: [[8.5, 2.6], [9.5, 2.9], [11, 3.2], [13, 4.8], [14.2, 5.2], [15.6, 3]] },
+  rail: { long: [[7, 15], [9, 20], [11, 23], [14, 25], [15.5, 0]], wide: [[7, 3.6], [9, 4.4], [11, 5.2], [13, 6.2], [14, 6.8], [16, 8.5], [18, 9]] },
+  light: { long: [[8.5, 2.6], [9.5, 3], [10.3, 6], [11, 9], [13, 13], [14.2, 15], [15.6, 8]], wide: [[8.5, 2.6], [9.5, 2.9], [11, 3.2], [13, 4.8], [14.2, 5.2], [16, 6.5], [18, 7]] },
   boat: { long: [[8, 7], [9.5, 9], [11, 11], [13, 15], [15.2, 0]], wide: [[8, 3], [9.5, 3.8], [11, 4.4], [13, 6], [15.2, 0]] },
 };
 const CLASS = { metro: 'rail', emu: 'rail', dmu: 'rail', loco: 'rail', ferry: 'boat' }; // the others are light
@@ -45,7 +45,7 @@ function lay(track) {
 export function trainsLayer({ map, bundle, height, still }) {
   const stock = rollingStock(), rails = new WeakMap(), lines = new WeakMap(), byKey = new Map(), byRun = new WeakMap();
   let list = [], cars = new Float32Array(EACH * 256), used = 0, mood = 0, full = 1, gone = false;
-  let t0 = null, tick0 = 0, wants = true, picked = null, ridden = null;
+  let t0 = null, tick0 = 0, wants = true, picked = null, ridden = null, trip = null;
 
   // --- the camera, once for every picture ----------------------------------------------------------------------------------
   // Places are worked out in double precision from a point near the middle of the view, so nothing trembles close up.
@@ -84,8 +84,8 @@ export function trainsLayer({ map, bundle, height, still }) {
   function aside(r, i) {
     const s = r.aside, j = 3 * i; if (s[j + 2]) return j; s[j + 2] = 1;
     const d = Math.min(i * STEP, r.len), k = seek(r, d), f = (d - r.cum[k]) / (r.cum[k + 1] - r.cum[k] || 1), a = r.pts[k], b = r.pts[k + 1], x = r.x[k] + f * (r.x[k + 1] - r.x[k]), y = r.y[k] + f * (r.y[k + 1] - r.y[k]);
-    const [off, to] = nearest(r.drawn, [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]); if (off > 40) return j;
-    const o = lines.get(r.drawn), n = seek(o, to), g = (to - o.cum[n]) / (o.cum[n + 1] - o.cum[n] || 1), near = 1 - smooth(20, 40, off);
+    const [off, to] = nearest(r.drawn, [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]); if (off > 40) return j; // farther off, a branch is drawn for it (lib/bundles.js)
+    const o = lines.get(r.drawn), n = seek(o, to), g = (to - o.cum[n]) / (o.cum[n + 1] - o.cum[n] || 1), near = 1 - smooth(32, 40, off);
     s[j] = near * (o.x[n] + g * (o.x[n + 1] - o.x[n]) - x); s[j + 1] = near * (o.y[n] + g * (o.y[n + 1] - o.y[n]) - y); return j;
   }
 
@@ -139,10 +139,11 @@ export function trainsLayer({ map, bundle, height, still }) {
     size(v, 1); place(v, middle(v));
     const mx = (P[0] - cam.ox) / cam.stretch, my = (P[1] - cam.oy) / cam.stretch, r = v.rail, i0 = clamp(v.s, 0, r.len) / STEP | 0, z = r.z[i0];
     if (!inView(mx, my, z, v.long + (r.age[i0] ? 60 * cam.px : 1500))) return;
-    size(v, Math.max(.2, (cam.m[3] * mx + cam.m[7] * my + cam.m[11] * z + cam.m[15]) / cam.w0));
+    const away = (cam.m[3] * mx + cam.m[7] * my + cam.m[11] * z + cam.m[15]) / cam.w0, seen = v.big ? 1 : (1 - smooth(5, 8, away)) * (trip && !trip.has(v.run.key) ? .35 : 1); if (seen < .02) return; // towards the horizon trains dissolve like the land
+    size(v, Math.max(.2, away));
     v.seen = true; v.shown = v.s; v.first = used;
     const near = cam.near > 0 && cam.zoom > cam.swap, n = near ? v.parts : clamp(Math.ceil(v.long / cam.px / 5), 1, Math.min(6, Math.max(v.parts, 2)));
-    const front = middle(v) + v.long / 2, part = v.long / n, w = v.wide, marks = (v.run.live ? LIVE : 0) | (v.style === 'ferry' ? BOAT : 0) | (v.big > .01 ? PICKED : 0);
+    const front = middle(v) + v.long / 2, part = v.long / n, w = v.wide, marks = (v.run.live ? LIVE : 0) | (v.style === 'ferry' ? BOAT : 0) | (v.big > .01 ? PICKED : 0) | (v.run.key === ridden?.key ? RIDDEN : 0);
     while ((used + n) * EACH > cars.length) { const more = new Float32Array(cars.length * 2); more.set(cars); cars = more; }
     for (let i = 0; i <= n; i++) { const d = front - i * part; place(v, d); jx[i] = (P[0] - cam.ox) / cam.stretch; jy[i] = (P[1] - cam.oy) / cam.stretch; jz[i] = ground(r, d); }
     const gap = near && v.parts > 1 ? SEAMS * w * cam.open : 0, boat = v.style === 'ferry' ? clamp(Math.abs(speed(v.run, t0)) / 9, 0, 1) : 0, sc = w / v.w;
@@ -156,7 +157,7 @@ export function trainsLayer({ map, bundle, height, still }) {
       cars[o] = jx[a] + g * ex; cars[o + 1] = jy[a] + g * ey; cars[o + 2] = jz[a] + g * ez; cars[o + 3] = w; cars[o + 4] = jx[b] - h * ex; cars[o + 5] = jy[b] - h * ey; cars[o + 6] = jz[b] - h * ez; cars[o + 7] = v.tall;
       bend(o + 8, a, n, turned); bend(o + 10, b, n, turned);
       cars[o + 12] = a * part / w; cars[o + 13] = b * part / w; cars[o + 14] = v.long / w; cars[o + 15] = boat;
-      cars[o + 16] = v.color[0]; cars[o + 17] = v.color[1]; cars[o + 18] = v.color[2]; cars[o + 19] = marks | (i ? 0 : FRONT) | (i === n - 1 ? BACK : 0) | (g > 0 ? SEAM : 0) | (h > 0 ? SEAM2 : 0) | inside;
+      cars[o + 16] = v.color[0]; cars[o + 17] = v.color[1]; cars[o + 18] = v.color[2]; cars[o + 19] = (marks | (i ? 0 : FRONT) | (i === n - 1 ? BACK : 0) | (g > 0 ? SEAM : 0) | (h > 0 ? SEAM2 : 0) | inside) + seen * .99;
       cars[o + 20] = model[0]; cars[o + 21] = model[1]; cars[o + 22] = near ? v.each : 1; cars[o + 23] = near ? Math.min(sc, part / v.each * 1.6) * v.each / part : 1;
     }
     v.count = n; used += n;
@@ -227,9 +228,10 @@ export function trainsLayer({ map, bundle, height, still }) {
       }
       list.sort((a, b) => (b.kind === 'light') - (a.kind === 'light')); wants = true; // the big railroads last, over the streetcars
     },
-    frame(t, { picked: p = null, ridden: r = null } = {}) {
+    /** picked, ridden: runs that stand out; planned: the keys of a trip's runs, beside which all others step back. */
+    frame(t, { picked: p = null, ridden: r = null, planned = null } = {}) {
       const now = performance.now(), wait = (now - tick0) / 1000, dt = t0 === null ? 0 : t - t0, jump = t0 === null || dt < -.5 || dt > 60 + 400 * wait, real = clamp(wait, 0, .1);
-      picked = p; ridden = r; let moves = false;
+      let moves = trip !== planned; picked = p; ridden = r; trip = planned;
       for (const v of list) {
         const { run } = v, g = where(run, t), g0 = t0 === null ? g : where(run, t0); if (v.report !== run.report) { dress(v); moves = true; }
         if (jump || isNaN(v.g) || still) { v.off = v.pace = 0; v.far = false; }
@@ -281,9 +283,10 @@ layout(location=0) in vec4 aBack;   // back end of the car; drawn width
 layout(location=1) in vec4 aFront;  // front end of the car; drawn height
 layout(location=2) in vec4 aWay;    // direction of travel at the back and at the front
 layout(location=3) in vec4 aRow;    // widths from the front of the train to the back end, to the front end, to the end of the train; wake
-layout(location=4) in vec4 aColor;  // the line's color; marks
+layout(location=4) in vec4 aColor;  // the line's color; marks, and behind the point how strongly it is seen
 layout(location=5) in vec4 aModel;  // first corner, corners, true length, how far fixed parts are stretched along
 bool marked(int bit) { return (int(aColor.a) & bit) != 0; }
+float strong() { return min(1., fract(aColor.a) / .985); }
 // Draws as if it were some metres nearer to the eye, so that an enlarged train on a slope is not half swallowed by the ground.
 vec4 seen(vec3 p, float nearer) {
   vec4 c = uM * vec4(p, 1.); float w = clamp(c.w - nearer / uSee.x, uDepth.z, .99 * uDepth.y / (1. - uDepth.x)); if (c.w > uDepth.z) c.z = (uDepth.x * w + uDepth.y) / w * c.w; return c;
@@ -293,7 +296,7 @@ float lift() { return aBack.w * .6 + 1.; }
 
 const BODY_V = CAR + `
 uniform sampler2D uPoints; uniform vec2 uGhost;
-out vec3 vPoint; out vec3 vNormal; out vec3 vRow; flat out vec4 vColor; flat out ivec3 vKind;
+out vec3 vPoint; out vec3 vNormal; out vec3 vRow; flat out vec4 vColor; flat out ivec3 vKind; flat out float vStrong;
 void main() {
   bool ghost = uGhost.y > 0.; int k = gl_VertexID + int(ghost ? uGhost.x : aModel.x);
   if (gl_VertexID >= int(ghost ? uGhost.y : aModel.y) || (!ghost && marked(${INSIDE}))) { gl_Position = vec4(0., 0., 2., 1.); return; }
@@ -305,17 +308,17 @@ void main() {
   float tip = 1. - clamp(row / .7, 0., 1.), tail = 1. - clamp((aRow.z - row) / .3, 0., 1.), round_ = mix(sqrt(max(0., 1. - tip * tip * .85)) * (1. - .22 * tail * tail), 1., uSee.y);
   vec3 p = mix(aBack.xyz, aFront.xyz, x) + vec3(side * a.z * aBack.w * round_, .12) + up * min(a.w, ghost ? 1. : mix(.88, 2., uSee.z)) * aFront.w; // what stands on the roof rises only close up
   vNormal = vec3(dir * b.x + side * b.y, 0.) + up * b.z; vPoint = vec3(a.x * aModel.z + a.y, a.z, a.w); vRow = vec3(row, aRow.z - row, ghost ? 1. : 0.); vColor = aColor;
-  vKind = ivec3(style, code % 8, int(aColor.a)); gl_Position = seen(p, ghost && marked(${INSIDE}) ? -1e5 : lift());
+  vStrong = strong(); vKind = ivec3(style, code % 8, int(aColor.a)); gl_Position = seen(p, ghost && marked(${INSIDE}) ? -1e5 : lift());
 }`;
 const BODY_F = HEAD + `
 uniform vec4 uPaint[${4 * KINDS}];
-in vec3 vPoint; in vec3 vNormal; in vec3 vRow; flat in vec4 vColor; flat in ivec3 vKind; out vec4 color;
+in vec3 vPoint; in vec3 vNormal; in vec3 vRow; flat in vec4 vColor; flat in ivec3 vKind; flat in float vStrong; out vec4 color;
 float within(float x, float a, float b, float f) { return b > a ? clamp((x - a) / f + .5, 0., 1.) * clamp((b - x) / f + .5, 0., 1.) : 0.; }
 void main() {
   int bits = vKind.z; bool live = (bits & ${LIVE}) != 0; float night = uSee.w; vec3 paint = vColor.rgb;
   if (vRow.z > .5) {
     float a = (bits & ${PICKED}) != 0 ? .85 : live ? .5 : .36, nose = step(vRow.x, .8) * step(1.5, vRow.x + vRow.y);
-    color = vec4(mix(mix(paint, vec3(1.), .08 + .14 * night), vec3(.1, .13, .15), nose * .5) * (.78 + .22 * smoothstep(.35, .75, vNormal.z)) * a, a); return;
+    color = vec4(mix(mix(paint, vec3(1.), .08 + .14 * night), vec3(.1, .13, .15), nose * .5) * (.78 + .22 * smoothstep(.35, .75, vNormal.z)) * a, a) * vStrong; return;
   }
   int k = vKind.x * 4, what = vKind.y; vec4 A = uPaint[k], B = uPaint[k + 1], D = uPaint[k + 2], E = uPaint[k + 3];
   vec3 n = normalize(vNormal), f = max(fwidth(vPoint), vec3(1e-4)); float x = vPoint.x, y = vPoint.y * E.y, z = vPoint.z * E.z, fy = f.y * E.y, fz = f.z * E.z;
@@ -338,12 +341,12 @@ void main() {
   float up = smoothstep(.35, .75, n.z), width = max(f.y, 1e-3), fu = max(fwidth(vRow.x), 1e-3), nose = clamp((.8 - vRow.x) / fu + .5, 0., 1.) * step(1.5, vRow.x + vRow.y);
   vec3 plain = paint * mix(shade * 1.02, .80 + .28 * up, night); if (!live) plain = mix(plain, mix(vec3(.97, .96, .93), paint * .18 + vec3(.03, .05, .09), night), .88 * up * within(vPoint.y, -.25, .25, width) * clamp((vRow.x - 1.1) / fu + .5, 0., 1.) * clamp((vRow.y - .3) / fu + .5, 0., 1.));
   plain = mix(plain, mix(vec3(.09, .12, .145), vec3(1., .96, .82), night), nose * .92);
-  color = vec4(mix(plain, lit, uSee.y), 1.);
+  color = vec4(mix(plain, lit, uSee.y), 1.) * vStrong;
 }`;
 
 // What lies on the ground around a train: its shadow, a thin rim that lifts it off its line, a ferry's wake, the ring of the picked train, light at night.
 const GROUND_V = CAR + `
-out vec3 vPlace; flat out vec4 vSize; flat out vec2 vShade; flat out int vMarks; flat out vec3 vTint;
+out vec3 vPlace; flat out vec4 vSize; flat out vec2 vShade; flat out int vMarks; flat out vec3 vTint; flat out float vStrong;
 void main() {
   int v = gl_VertexID; float x = v == 1 || v == 2 || v == 4 ? 1. : 0., y = v == 2 || v == 4 || v == 5 ? 1. : -1., row = x > .5 ? aRow.y : aRow.x, w = aBack.w, h = aFront.w;
   vec3 axis = aFront.xyz - aBack.xyz; vec2 own = axis.xy / max(length(axis.xy), 1e-3), side = normalize(x > .5 ? aWay.zw : aWay.xy); side = vec2(-side.y, side.x);
@@ -352,10 +355,10 @@ void main() {
   vec3 p = (x > .5 ? aFront.xyz : aBack.xyz) + vec3(own * out_ * more + side * y * (w * .5 + margin + last * aRow.w * w), .1);
   vPlace = vec3(-row * w + head * more, -(aRow.z - row) * w + last * more, y * (w * .5 + margin + last * aRow.w * w)); vSize = vec4(w, h, aRow.w, aRow.z * w);
   bool turned = aRow.y > aRow.x; vec2 f = turned ? -own : own; vec2 sun = vec2(.55, -.62) * h * .75; vShade = vec2(dot(sun, f), dot(sun, vec2(-f.y, f.x)) * (turned ? -1. : 1.));
-  vMarks = int(aColor.a); vTint = aColor.rgb; gl_Position = seen(p, marked(${PICKED + INSIDE}) ? 1e9 : lift() + w * .25);
+  vStrong = strong(); vMarks = int(aColor.a); vTint = aColor.rgb; gl_Position = seen(p, marked(${PICKED + INSIDE}) ? 1e9 : lift() + w * .25);
 }`;
 const GROUND_F = HEAD + `
-in vec3 vPlace; flat in vec4 vSize; flat in vec2 vShade; flat in int vMarks; flat in vec3 vTint; out vec4 color;
+in vec3 vPlace; flat in vec4 vSize; flat in vec2 vShade; flat in int vMarks; flat in vec3 vTint; flat in float vStrong; out vec4 color;
 float off(vec3 p, float r) { vec2 q = vec2(max(p.x, p.y), abs(p.z) - vSize.x * .5) + r; return length(max(q, 0.)) - r; }
 void main() {
   float night = uSee.w, px = uSee.x, h = vSize.y, far = 1. - uSee.y, d = off(vPlace, vSize.x * .4 * far), soft = max(fwidth(d), 1e-4);
@@ -367,12 +370,12 @@ void main() {
   }
   float rim = clamp((1.15 * px - d) / soft + .5, 0., 1.) * (1. - smoothstep(7., 13., vSize.x / px)) * .92; if (inside) rim *= mix(.3, 1., clamp((d + .3 * px) / soft + .5, 0., 1.)); c = c * (1. - rim) + vec4(mix(vec3(1.), inside ? vec3(.5, .55, .62) : vec3(.03, .06, .11), night), 1.) * rim;
   if (chosen) { // white, then dark, then a soft rim in the line's color: clear on any ground
-    float ink = clamp((5. * px - d) / soft + .5, 0., 1.), white = clamp((3.2 * px - d) / soft + .5, 0., 1.), rim = .55 * (1. - smoothstep(4. * px, 12. * px, d)); c = mix(c, vec4(vTint, 1.), rim); c = mix(c, vec4(mix(vec3(.05, .11, .15), vec3(.02, .04, .08), night), 1.), ink); c = mix(c, vec4(1.), white);
+    float thin = (vMarks & ${RIDDEN}) != 0 ? .45 : 1., ink = clamp((5. * thin * px - d) / soft + .5, 0., 1.), white = clamp((3.2 * thin * px - d) / soft + .5, 0., 1.), rim = .55 * (1. - smoothstep(4. * px, 12. * px, d)); c = mix(c, vec4(vTint, 1.), rim); c = mix(c, vec4(mix(vec3(.05, .11, .15), vec3(.02, .04, .08), night), 1.), ink); c = mix(c, vec4(1.), white);
   } else if (!inside) {
     float a = max(vPlace.x, 0.), pool = exp(-max(d, 0.) / (h * .8)) * mix(.17, .3, uSee.y), reach = max(6. * vSize.x, 30.), beam = vPlace.x > 0. && vSize.w > 0. ? exp(-3.2 * a / reach) * (1. - smoothstep(.75, 1., a / reach)) * (1. - smoothstep(.35, 1., abs(vPlace.z) / (vSize.x * .5 + a * .32))) * .5 : 0.;
     float edge = 1. - smoothstep(.7, 1., max(d, 0.) / max(max(h * 1.3, 5. * px), h * 2.2)); c.rgb += night * (vec3(1., .72, .36) * pool * edge + ((vMarks & ${BOAT}) != 0 ? vec3(0.) : vec3(1., .94, .76) * beam));
   }
-  if (c.a + c.r + c.g < .004) discard; color = c;
+  c *= vStrong; if (c.a + c.r + c.g < .004) discard; color = c;
 }`;
 
 // Lamps at night: white ahead, red behind.
@@ -382,7 +385,7 @@ void main() {
   int v = gl_VertexID % 6; bool tail = gl_VertexID > 5, turned = aRow.y > aRow.x; vAt = vec2(v == 1 || v == 2 || v == 4 ? 1. : -1., v == 2 || v == 4 || v == 5 ? 1. : -1.);
   if (!marked(tail ? ${BACK} : ${FRONT}) || marked(${INSIDE})) { gl_Position = vec4(0., 0., 2., 1.); return; }
   bool front = tail == turned; vec3 at = front ? aFront.xyz : aBack.xyz, dir = normalize(aFront.xyz - aBack.xyz) * (front ? 1. : -1.); at += vec3(0., 0., aFront.w * .38);
-  float facing = clamp(dot(dir, uView) * .9 + .45, .12, 1.), size = max(aBack.w * (tail ? 1. : 1.4) * (marked(${BOAT}) ? .4 : 1.), (tail ? 3. : 3.6) * uSee.x), dim = mix(.55, 1., uSee.y);
+  float facing = clamp(dot(dir, uView) * .9 + .45, .12, 1.), size = max(aBack.w * (tail ? 1. : 1.4) * (marked(${BOAT}) ? .4 : 1.), (tail ? 3. : 3.6) * uSee.x), dim = mix(.55, 1., uSee.y) * strong();
   vLight = tail ? vec4(1., .10, .06, .8 * facing * dim) : vec4(1., .95, .80, .85 * facing * dim); vec4 c = seen(at, lift() + size * .6);
   c.xy += vAt * size * vec2(length(vec3(uM[0][0], uM[1][0], uM[2][0])), length(vec3(uM[0][1], uM[1][1], uM[2][1]))); gl_Position = c;
 }`;

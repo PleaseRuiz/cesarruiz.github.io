@@ -10,6 +10,8 @@ import { trainCard, doing, inWords } from '../ui/train.js';
 import { stationCard, board, calls } from '../ui/station.js';
 import { noticesCard } from '../ui/notices.js';
 import { scenic } from '../ui/bar.js';
+import { bundles } from '../lib/bundles.js';
+import { stations as marks, names, places } from '../map/network.js';
 
 const file = p => new URL('../' + p, import.meta.url), text = p => readFileSync(file(p), 'utf8');
 const sys = Object.fromEntries(all().map(s => [s.key, s])), NOON = 1797969600 + 30 * 60; // Tue, Dec 22, 2026, 12:30 PM
@@ -93,4 +95,11 @@ test('whose timetable has ended, and only whose', () => {
 test('live is only said of now', () => {
   const { bart } = sys, t = NOON, i = station('bart', 'MacArthur'), r = board(bart, i, t)[0].rows[0].trains[0].run; bart.live = { time: t, source: 'BART', trips: new Map([[r.trip[0], { late: 300, date: r.ymd }]]) }; apply(bart);
   assert.match(says('bart', 'MacArthur', t), /live , 5 min late/); assert.doesNotMatch(says('bart', 'MacArthur', t, { replay: true }), /live/); assert.match(says('bart', 'MacArthur', t, { replay: true }), /timetable and latest reports.*5 min late/); bart.live = null; apply(bart);
+});
+
+test('on the map the city keeps its name, and its Caltrain station says what it is', () => {
+  const every = Object.values(sys), list = marks(bundles(every), every), called = names(list).features.map(f => f.properties), towns = places(JSON.parse(text('scenery/places.json')), list).features.map(f => f.properties.name);
+  assert.ok(towns.includes('San Francisco')); assert.ok(!called.some(p => p.name === 'San Francisco'));
+  assert.deepEqual(called.filter(p => p.name === 'San Francisco Caltrain').map(p => [p.k, p.from]), [['caltrain', 11]]);
+  assert.ok(!towns.includes('Sacramento'), 'a town whose station carries its name is not named twice');
 });

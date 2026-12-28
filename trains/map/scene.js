@@ -1,5 +1,6 @@
 // The map itself: a relief model of the Bay with the railroads laid on it, by day and by night.
 import { packs } from './packs.js';
+import { json } from '../lib/get.js';
 import { tracks, stations, markers, marker, names, places, route, collection, mix, byZoom, beside, MARK } from './network.js';
 import { GAP } from '../lib/bundles.js';
 
@@ -29,7 +30,7 @@ const all = (table, m) => Object.fromEntries(Object.entries(table).map(([k, v]) 
 const sunlight = m => ({ anchor: 'map', position: [1.3, 315, 48], ...all(SUN, m) }); // from the northwest, like the painted hills
 
 // --- the layers, bottom to top ---------------------------------------------------------------------------------------------
-const WIDTH = [[7, 1.5], [10, 2.5], [13, 4.4], [14, 4.4], [15, 3.6], [18, 3.6]], SLIM = [[9, 0], [10, .5], [11, 1.7], [13, 2.7], [18, 2.6]], FINE = [[10, 0], [11, .7], [13, 1.7], [18, 2]];
+const WIDTH = [[7, 1.5], [10, 2.5], [13, 4.4], [14, 4.4], [15, 3.6], [18, 3.6]], SLIM = [[8, .5], [10, .9], [11, 1.7], [13, 2.7], [18, 2.6]], FINE = [[8, .35], [10, .5], [11, .9], [13, 1.7], [18, 2]];
 /** Widths of lines in pixels: railroads, light rail, streetcars. more: pixels added on both sides together, by zoom; less: the share of it that light rail gets. */
 const wide = (more, less = 1) => ['interpolate', ['linear'], ['zoom'], ...[7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18].flatMap(z => {
   const [a, b, c] = [WIDTH, SLIM, FINE].map((t, i) => { const w = at(t, z); return w ? w + at(more, z) * (i ? less : 1) : 0; }); return [z, ['match', ['get', 'w'], 1, b, 2, c, a]];
@@ -52,7 +53,7 @@ const ground = [
 const buildings = [['d-building', ['!=', ['get', 'w'], 1], ['#f4eee1', '#cbbdb4', '#28333d']], ['d-building-lit', ['==', ['get', 'w'], 1], ['#f7f2e7', '#eac48c', '#b87c3e']]].map(([id, filter, color]) => ({
   id, source: 'detail', 'source-layer': 'building', type: 'fill-extrusion', minzoom: 12.2, filter: ['all', filter, ['>=', ['get', 'h'], ['step', ['zoom'], 24, 13, 15, 14, 9, 15, 0]]], // low houses only close up: from afar they would speckle the lines
   hue: { 'fill-extrusion-color': color },
-  paint: { 'fill-extrusion-height': byZoom([[12, 0], [13, .5], [14, 1]], ['get', 'h']), 'fill-extrusion-base': byZoom([[12, 0], [13, .5], [14, 1]], ['coalesce', ['get', 'b'], 0]), 'fill-extrusion-opacity': byZoom([[12.2, 0], [12.9, .68], [14.3, .72], [15.3, .86]]), 'fill-extrusion-vertical-gradient': true },
+  paint: { 'fill-extrusion-height': byZoom([[12, 0], [13, .5], [14, 1]], ['get', 'h']), 'fill-extrusion-base': byZoom([[12, 0], [13, .5], [14, 1]], ['coalesce', ['get', 'b'], 0]), 'fill-extrusion-opacity': byZoom([[12.2, 0], [12.9, .4], [14.3, .42], [15.3, .6]]), 'fill-extrusion-vertical-gradient': true },
 }));
 const land = ['==', ['get', 'boat'], 0], sizes = byZoom(GAP.map(([z, g]) => [z, g / MARK]), ['get', 'size']);
 const railroads = [
@@ -63,6 +64,9 @@ const railroads = [
   { id: 'route-edge', source: 'route', type: 'line', filter: ['==', ['get', 'ride'], 1], layout: round, paint: { 'line-offset': beside, 'line-width': byZoom([[7, 6.4], [10, 8.6], [13, 11.5], [17, 12]]) }, hue: { 'line-color': ['#ffffff', '#dfeaf0'] } },
   { id: 'route', source: 'route', type: 'line', filter: ['==', ['get', 'ride'], 1], layout: round, paint: { 'line-offset': beside, 'line-width': byZoom([[7, 3.6], [10, 5.2], [13, 7.4], [17, 7.6]]) }, hue: { 'line-color': flip(['get', 'day'], ['get', 'night']) } },
   { id: 'route-walk', source: 'route', type: 'line', filter: ['==', ['get', 'ride'], 0], layout: round, paint: { 'line-width': byZoom([[8, 2.4], [13, 4], [17, 6]]), 'line-dasharray': [0, 1.9] }, hue: { 'line-color': ['#14282f', '#ffffff'] } },
+];
+/** Markers stand over the buildings: downtown they would be lost among them. */
+const stops = [
   { id: 'stations', source: 'stations', type: 'symbol', filter: ['>=', ['zoom'], ['case', ['==', ['get', 'rank'], 2], 13, ['==', ['get', 'light'], 1], 11, ['==', ['get', 'boat'], 1], 9, 0]],
     layout: { 'icon-image': ['get', 'icon'], 'icon-size': sizes, 'icon-offset': ['interpolate', ['linear'], ['get', 'off'], -99, ['literal', [-99, 0]], 99, ['literal', [99, 0]]], 'icon-rotate': ['get', 'turn'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-padding': 0, 'symbol-sort-key': ['-', 3, ['get', 'rank']] },
     paint: { 'icon-halo-width': byZoom([[7, .9], [10, 1.3], [13, 1.9], [16, 2.6]], ['case', ['==', ['get', 'rank'], 2], .6, 1]) }, hue: { 'icon-color': flip('#ffffff', '#0b1521'), 'icon-halo-color': flip('#1c2b30', '#e4edf2') } },
@@ -83,7 +87,7 @@ const words = { 'text-field': ['get', 'name'], 'text-font': ['literal', ['Barlow
 const labels = [
   { id: 'names-water', source: 'places', type: 'symbol', filter: ['all', ['==', ['get', 'kind'], 'water'], near, ['<', ['zoom'], ['get', 'to']]], layout: { ...words, 'text-font': ['literal', ['Barlow Medium']], 'text-letter-spacing': .14, 'text-max-width': 7, 'text-size': byZoom([[7, 12], [12, 16]]), 'symbol-sort-key': ['get', 'rank'] }, paint: { 'text-halo-width': .8 }, hue: { 'text-color': flip('#e9f6f9', '#a9d0e6'), 'text-halo-color': flip('#2f7f9c', '#050d17') } },
   { id: 'names-place', source: 'places', type: 'symbol', filter: ['all', ['!=', ['get', 'kind'], 'water'], near, ['<', ['zoom'], ['get', 'to']]],
-    layout: { ...words, 'text-font': ['literal', ['Barlow Medium']], 'text-letter-spacing': ['case', ['==', ['get', 'kind'], 'town'], .04, .1], 'text-size': ['interpolate', ['linear'], ['zoom'], 7, ['match', ['get', 'rank'], 0, 13, 11], 12, ['match', ['get', 'rank'], 0, 19, 1, 15, 13]], 'symbol-sort-key': ['get', 'rank'] },
+    layout: { ...words, 'text-font': ['literal', ['Barlow Medium']], 'text-anchor': ['get', 'side'], 'text-justify': 'auto', 'text-max-width': ['case', ['==', ['get', 'side'], 'center'], 8, 5], 'text-letter-spacing': ['case', ['==', ['get', 'kind'], 'town'], .04, .1], 'text-size': ['interpolate', ['linear'], ['zoom'], 7, ['match', ['get', 'rank'], 0, 12, 11], 9.5, ['match', ['get', 'rank'], 0, 13.5, 1, 13, 12], 12, ['match', ['get', 'rank'], 0, 19, 1, 15, 13]], 'symbol-sort-key': ['get', 'rank'] },
     paint: { 'text-halo-width': 1.2 }, hue: { 'text-color': flip('#4a5244', '#abbcc9'), 'text-halo-color': flip(DAYHALO, NIGHTHALO) } },
   { id: 'names-station', source: 'names', type: 'symbol', filter: near,
     layout: { ...words, 'text-font': ['case', ['==', ['get', 'rank'], 2], ['literal', ['Barlow Medium']], ['literal', ['Barlow SemiBold']]], 'text-variable-anchor-offset': anchors(false), 'text-justify': 'auto', 'symbol-sort-key': ['get', 'sort'],
@@ -139,12 +143,15 @@ function clearing(index, clear) {
 }
 
 // --- the scene -------------------------------------------------------------------------------------------------------------
-// What the opening view has to hold: Windsor, Sacramento, Antioch, Gilroy, Ocean Beach, Half Moon Bay; on a phone the Bay itself, larger, from Santa Rosa to San Jose.
-const REACH = [[-122.82, 38.55], [-121.45, 38.62], [-121.75, 38], [-121.6, 37.05], [-122.55, 37.76], [-122.5, 37.45]], CLOSE = [[-122.75, 38.46], [-121.76, 38.02], [-121.75, 37.2], [-122.56, 37.76], [-122.5, 37.45]];
+// What the opening view has to hold: the Bay from San Rafael and Antioch to San Jose and the ocean. The lines to Sonoma, Sacramento and Gilroy run off its edges.
+const REACH = [[-122.6, 38.1], [-121.8, 38.03], [-121.8, 37.25], [-122.56, 37.76], [-122.5, 37.45]];
+const TALL = [[-122.6, 38.02], [-121.94, 37.92], [-121.66, 37.25], [-122.59, 37.76]]; // on a phone, narrower, with room for the names of San Francisco and Walnut Creek
+const FLAT = [[-122.75, 38.46], [-121.76, 38.02], [-121.75, 37.2], [-122.56, 37.76], [-122.5, 37.45]]; // on a phone held sideways
 
-export async function makeScene(container, { base = 'scenery/', still = false, narrow = false, terrain = true } = {}) {
-  const json = (name, other) => fetch(base + name).then(r => r.ok ? r.json() : other).catch(() => other);
-  const [index, towns, clear] = await Promise.all([packs(maplibregl, base).catch(() => ({})), json('places.json', []), json('clear.json', []), Promise.race([fonts().catch(() => {}), new Promise(r => setTimeout(r, 4000))])]);
+/** missed(): some picture of the land did not arrive. */
+export async function makeScene(container, { base = 'scenery/', still = false, narrow = false, terrain = true, missed = () => {} } = {}) {
+  const table = name => json(base + name, { idle: 10, waits: [1] }).catch(() => []);
+  const [index, towns, clear] = await Promise.all([packs(maplibregl, base).catch(() => { missed(); return {}; }), table('places.json'), table('clear.json'), Promise.race([fonts().catch(() => {}), new Promise(r => setTimeout(r, 4000))])]);
   const sources = { tracks: { type: 'geojson', data: EMPTY, maxzoom: 15, tolerance: .15 } };
   for (const id of ['stations', 'names', 'places', 'route', 'ends', 'mark']) sources[id] = { type: 'geojson', data: EMPTY, maxzoom: 14 };
   for (const id of ['relief', 'night', 'dem', 'detail']) if (index[id]) { const { type, tileSize, minzoom, maxzoom, bounds, encoding } = index[id]; sources[id] = { type, tiles: [`bay://${id}/{z}/{x}/{y}`], minzoom, maxzoom, bounds, ...(type !== 'vector' && { tileSize }), ...(encoding && { encoding }) }; }
@@ -152,8 +159,8 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
   const layers = [
     { id: 'sea', type: 'background', hue: { 'background-color': ['#4698b5', '#081420'] } },
     { id: 'relief', source: 'relief', type: 'raster', paint: { 'raster-fade-duration': still ? 0 : 200 } },
-    { id: 'night', source: 'night', type: 'raster', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-brightness-max': byZoom([[10, 1], [11, .86], [12, .62], [13, .46], [15, .36]]) }, hue: { 'raster-opacity': [0, 1] } },
-    ...ground, ...railroads, ...buildings, ...chosen, ...labels,
+    { id: 'night', source: 'night', type: 'raster', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-brightness-max': byZoom([[10, 1], [11, .86], [12, .55], [13, .3], [15, .2]]), 'raster-saturation': byZoom([[11.5, 0], [13.5, -.7]]) }, hue: { 'raster-opacity': [0, 1] } },
+    ...ground, ...railroads, ...buildings, ...stops, ...chosen, ...labels,
   ].filter(l => !l.source || sources[l.source]);
   const hues = layers.flatMap(({ id, hue = {} }) => Object.entries(hue).map(([prop, v]) => [id, prop, v]));
   const hilly = !!sources.dem;
@@ -168,7 +175,7 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
   });
   await new Promise(r => map.once('style.load', r));
   map.on('styleimagemissing', e => { const n = /^mark-([\d.]+)$/.exec(e.id); if (n) map.addImage(e.id, marker(+n[1]), { sdf: true, pixelRatio: 2 }); }); // station markers, made when first asked for
-  map.on('error', e => { if (!e.sourceId && !e.tile) console.error(e.error); }); // a picture that does not arrive leaves the coarser one in its place
+  map.on('error', e => { if (e.sourceId || e.tile) missed(); else console.error(e.error); }); // a picture that does not arrive leaves the coarser one in its place, if there is one
 
   // Lines on hills are painted into pictures of the ground, which MapLibre keeps while the zoom changes: the lines would then stand beside their trains. Paint them afresh every so often.
   let painted = 0;
@@ -182,7 +189,9 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
   let turned = false;
   map.on('rotateend', () => { const t = Math.abs(Math.sin(map.getBearing() * Math.PI / 180)) > .75; if (t !== turned) { turned = t; map.setLayoutProperty('names-station', 'text-variable-anchor-offset', anchors(t)); } });
 
-  const fill = (id, data) => map.getSource(id)?.setData(data);
+  // While the graphics card is away MapLibre has no layers to change. What is asked for then is remembered, and done in again().
+  let gone = false; map.on('webglcontextlost', () => { gone = true; });
+  const fill = (id, data) => { if (!gone) map.getSource(id)?.setData(data); };
   const on = () => systems.filter(s => !shown || shown.has(s.key));
   function lay() {
     const now = on(); list = bundle ? stations(bundle, now) : [];
@@ -191,6 +200,7 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
 
   /** What stands out: everything (null), nothing ('none', while a trip is shown), or one system or line. */
   function focus(on, ends = []) {
+    if (gone) return;
     const lit = !on || (on === 'none' ? false : on.id ? ['all', ['==', ['get', 'k'], on.sys.key], ['==', ['get', 'id'], on.id]] : ['==', ['get', 'k'], on.sys.key]);
     for (const [id, own, dim] of [['tracks', 'day', 'dimDay'], ['tracks-night', 'night', 'dimNight']]) map.setPaintProperty(id, 'line-color', lit === true ? ['get', own] : lit ? ['case', lit, ['get', own], ['get', dim]] : ['get', dim]);
     map.setFilter('casing', lit === true ? land : ['all', land, lit]);
@@ -205,7 +215,7 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
     draw(b, s) { bundle = b; systems = s; lay(); },
     show(keys) { shown = new Set(keys); lay(); },
     mood(m) {
-      m = clamp(m, 0, 1); if (m === hour || (Math.abs(m - hour) < .02 && m > 0 && m < 1)) return; hour = m;
+      m = clamp(m, 0, 1); if (m === hour || (Math.abs(m - hour) < .02 && m > 0 && m < 1)) return; hour = m; if (gone) return;
       for (const [id, prop, v] of hues) map.setPaintProperty(id, prop, shade(v, m), { validate: false });
       if (map.getLayer('night')) { const v = m > .01 ? 'visible' : 'none'; if (map.getLayoutProperty('night', 'visibility') !== v) map.setLayoutProperty('night', 'visibility', v); cover(); }
       map.setSky({ ...all(SKY, m), 'atmosphere-blend': 0 }); map.setLight(sunlight(m));
@@ -226,9 +236,9 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
     },
     height: p => map.terrain ? map.terrain.getElevationForLngLatZoom(maplibregl.LngLat.convert(p), map.transform.tileZoom) || 0 : 0,
     home({ duration = 1800, padding = map.getPadding() } = {}) {
-      const small = narrow || map.getContainer().clientWidth < 700;
-      const views = [-32, -24, -16, -8, 0, 8, 16, 24].map(bearing => fit(map, small ? CLOSE : REACH, { bearing, pitch: small ? 46 : 54 }, padding)); // turned whichever way shows it largest, a little to the northeast if it is all the same
-      const view = { ...views.reduce((a, b) => b.zoom - Math.abs(b.bearing - 12) / 40 > a.zoom - Math.abs(a.bearing - 12) / 40 ? b : a), padding };
+      const { clientWidth: w, clientHeight: h } = map.getContainer(), small = narrow || w - (padding.left || 0) - (padding.right || 0) < 560, flat = small && w > 1.3 * h;
+      const views = (flat ? [8, 16, 0, 24, -8, -16, -24, -32] : [-24, -20, -28, -16, -32, -36]).map(bearing => fit(map, flat ? FLAT : small ? TALL : REACH, { bearing, pitch: small ? 46 : 50 }, padding));
+      const view = { ...views.reduce((a, b) => b.zoom > a.zoom + .03 ? b : a), padding }; // turned so that the Bay runs up a tall picture and across a flat one, whichever way shows it largest
       if (duration && !still) map.flyTo({ ...view, duration, essential: true }); else map.jumpTo(view);
     },
     /** Brings all these places into view, between the panels. */
@@ -238,10 +248,12 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
       if (duration && !still) map.flyTo({ ...view, offset: [x, y], duration, essential: true }); else map.easeTo({ ...view, offset: [x, y], duration: 0 });
     },
     quality(q) {
-      if (q === level) return; level = q;
+      if (q === level) return; level = q; if (gone) return;
       map.setTerrain(q === 2 && hilly ? { source: 'dem', exaggeration: RISE } : null);
       for (const { id } of buildings) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', q ? 'visible' : 'none');
     },
+    /** The graphics card is back: everything once more, as it should be now. */
+    again() { const m = hour, q = level; gone = false; hour = level = -1; picked = null; scene.mood(m); scene.quality(q); lay(); },
   };
   lay(); scene.home({ duration: 0 });
   return scene;

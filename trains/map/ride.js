@@ -1,5 +1,6 @@
 // The camera that rides along behind a train.
 import { at, hav, RAD, M } from '../lib/geo.js';
+import { vehicle } from '../lib/look.js';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), mix = (a, b, f) => a + (b - a) * f, ease = x => x * x * x * (x * (6 * x - 15) + 10);
 const near = (a, b, dt, slow) => mix(a, b, 1 - Math.exp(-dt / slow)); // closes most of the gap in `slow` seconds
@@ -16,7 +17,7 @@ export function rider({ map, spot, height, still = false, dragged = () => {}, do
 
   /** The view this train asks for, given its speed on the screen (metres a second, times the speed of the clock). */
   function aim(s, v) {
-    const zoom = 15.7 - .35 * Math.min(1, v / 30) - .95 * Math.log2(1 + Math.max(0, v - 35) / 35) - Math.log2(far), ahead = clamp(240 + v * 2, 240, 4000);
+    const { cars, long: each } = vehicle(run), zoom = 16.5 + clamp(Math.log2(130 / (cars * each)), 0, .9) - .35 * Math.min(1, v / 30) - .95 * Math.log2(1 + Math.max(0, v - 35) / 35) - Math.log2(far), ahead = clamp(240 + v * 2, 240, 4000);
     const a = at(run.track, s.d - ahead / 6).p, b = at(run.track, s.d + ahead).p, long = hav(a, b);
     const heading = still ? 0 : long < 70 ? cam?.heading ?? 0 : Math.atan2((b[0] - a[0]) * Math.cos(a[1] * RAD), b[1] - a[1]) / RAD; // at the end of the line, keep looking the way it came
     return { zoom: clamp(zoom, 9.5, map.getMaxZoom()), heading, tilt: still ? 40 : clamp(70 - (15.5 - zoom) * 4, 46, 71), ground: height(s.p) };

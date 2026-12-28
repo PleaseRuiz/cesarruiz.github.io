@@ -54,10 +54,12 @@ function lay(bundle, sys) {
 const laid = new WeakMap(); // system -> its markers, for the bundle they were made for
 
 /** All stations of the systems given: { sys, i, name, rank, p, turn, low, high, light, hub, lead }. hub: a place to change. lead: the one that carries the name for several at one place. */
+/** A station's name on the map. This one's own would be read as the city's. */
+const called = (sys, s) => sys.key === 'caltrain' && s[0] === 'San Francisco' ? 'San Francisco Caltrain' : s[0];
 export function stations(bundle, systems) {
   const list = systems.flatMap(sys => {
     if (laid.get(sys)?.bundle !== bundle) laid.set(sys, { bundle, marks: lay(bundle, sys) });
-    return sys.stations.map((s, i) => ({ sys, i, name: s[0], rank: s[4], ...(laid.get(sys).marks[i] || { p: [s[1], s[2]], turn: 0, low: 0, high: 0, light: 0, lines: 0 }) })).filter(s => s.lines);
+    return sys.stations.map((s, i) => ({ sys, i, name: called(sys, s), longer: called(sys, s) !== s[0], rank: s[4], ...(laid.get(sys).marks[i] || { p: [s[1], s[2]], turn: 0, low: 0, high: 0, light: 0, lines: 0 }) })).filter(s => s.lines);
   });
   const same = name => name.toLowerCase().replace(/\b(station|transit center|downtown|ferry terminal|terminal|bart|caltrain)\b|[^a-z0-9 &]/g, '').trim();
   const words = list.map(s => same(s.name)), order = list.map((_, i) => i).sort((a, b) => list[a].rank - list[b].rank || a - b);
@@ -104,17 +106,17 @@ export function marker(wide, ratio = 2) {
 export function names(list) {
   return collection(list.flatMap(s => {
     if (!s.lead) return []; const wide = s.high - s.low, ns = Math.abs(Math.cos(s.turn * Math.PI / 180)) > .62;
-    return feature('Point', s.p, { k: s.sys.key, i: s.i, name: s.name, rank: s.rank, light: s.light ? 1 : 0, ns: ns ? 1 : 0, wide: wide > 2.2 ? 2 : wide > .9 ? 1 : 0, sort: s.rank * 10 + (s.hub ? 0 : 2) + (s.light ? 3 : 0) + (s.sys.key === 'ferry' ? 4 : 0), from: s.rank === 2 ? 15 : s.twin ? 13 : s.light ? (s.rank ? 12 : 10) : s.rank ? 10 : s.sys.key === 'ferry' ? 9 : 0 });
+    return feature('Point', s.p, { k: s.sys.key, i: s.i, name: s.name, rank: s.rank, light: s.light ? 1 : 0, ns: ns ? 1 : 0, wide: wide > 2.2 ? 2 : wide > .9 ? 1 : 0, sort: s.rank * 10 + (s.hub ? 0 : 2) + (s.light ? 3 : 0) + (s.sys.key === 'ferry' ? 4 : 0), from: s.rank === 2 ? 15 : s.longer ? 11 : s.twin ? 13 : s.light ? (s.rank ? 12 : 10) : s.rank ? 10 : s.sys.key === 'ferry' ? 9 : 0 });
   }));
 }
 
 /** Names of towns, waters and heights, without the towns and islands that a shown station already names. */
 export function places(list, shown) {
   const named = new Map(shown.filter(s => s.lead && s.rank < 2 && !s.light).map(s => [s.name.replace(/ (Downtown|Diridon)$/, ''), s]));
-  return collection(list.flatMap(({ name, p, kind, rank }) => {
+  return collection(list.flatMap(({ name, p, kind, rank, side = 'center' }) => {
     const s = (kind === 'town' || kind === 'island') && named.get(name), same = s && hav(s.p, p) < 6000; if (same && (s.rank === 0 || kind === 'island')) return [];
     const [from, to] = kind === 'town' ? [[0, 12.5], [9, 13], [10, 13], [11, 14]][rank] : [[0, 24], [9, 24], [10, 24], [12, 24]][rank];
-    return [feature('Point', p, { name, kind, rank, from, to: same ? Math.min(to, 10) : to })];
+    return [feature('Point', p, { name, kind, rank, side, from, to: same ? Math.min(to, 10) : to })];
   }));
 }
 
@@ -131,7 +133,7 @@ function ridden(bundle, { run, from, to }) {
 /** A journey from lib/planner.js as shapes: rides, walks, and the places where one gets on or off. */
 export function route(bundle, journey) {
   const lines = [], ends = [], legs = journey?.legs || [];
-  const stop = (leg, k) => { const { sys, pat } = leg.run, s = sys.stations[pat.stops[k]], q = at(leg.run.track, pat.d[k]); return { name: s[0], p: q.p }; };
+  const stop = (leg, k) => { const { sys, pat } = leg.run, s = sys.stations[pat.stops[k]], q = at(leg.run.track, pat.d[k]); return { name: called(sys, s), p: q.p }; };
   for (const leg of legs) {
     if (leg.kind === 'ride') { const l = line(leg.run.sys, leg.run.pat.route); for (const { coords, side } of ridden(bundle, leg)) lines.push(feature('LineString', coords, { ride: 1, s: side, day: l.color, night: lit(l.color) })); ends.push(stop(leg, leg.from), stop(leg, leg.to)); }
     else { if (leg.metres > 30) lines.push(feature('LineString', [leg.from.p, leg.to.p], { ride: 0, s: 0 })); ends.push(leg.from, leg.to); }
