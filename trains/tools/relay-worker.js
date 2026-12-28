@@ -2,8 +2,9 @@
 //   /bart  BART's trip feed, as it is
 //   /rest  from 511.org's feed of the whole region, only what the page draws: Caltrain, SMART, Muni rail and cable cars, VTA light rail, ferries
 //
-// 511.org gives one key 60 requests an hour. Cloudflare's cache is separate in every city, so a single Durable Object ("Gate") does all
-// the asking and remembers when it last did. The key is a secret named KEY_511: it is never sent on, logged, or part of an error.
+// However many visitors there are, the railroads' servers see one: a single Durable Object ("Gate") does all the asking and remembers when
+// it last did. Cloudflare's shared cache would not do; it is separate in every city and does nothing on a workers.dev address. 511.org gives
+// one key 60 requests an hour. The key is a secret named KEY_511: it is never sent on, logged, or part of an error.
 //
 // To put it online: a folder with this file and a wrangler.toml holding
 //   name = "trains"
@@ -12,10 +13,10 @@
 //   durable_objects.bindings = [{ name = "GATE", class_name = "Gate" }]
 //   migrations = [{ tag = "v1", new_sqlite_classes = ["Gate"] }]
 // then: npx wrangler deploy, and: npx wrangler secret put KEY_511
-const OPEN = {
-  '/bart': { url: 'https://api.bart.gov/gtfsrt/tripupdate.aspx', type: 'application/x-protobuf', keep: 15 },
+const FEEDS = { // every: seconds between two requests; url: where, or nothing when there is no key; keep: what to pass on
+  '/bart': { every: 15, url: () => 'https://api.bart.gov/gtfsrt/tripupdate.aspx', keep: b => b },
+  '/rest': { every: 65, url: env => env.KEY_511 && 'https://api.511.org/transit/vehiclepositions?agency=RG&api_key=' + env.KEY_511, keep: b => sift(b) },
 };
-const EVERY = 65, REST = 'https://api.511.org/transit/vehiclepositions?agency=RG&api_key=';
 const HEAD = { 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' };
 
 const RAIL = new Set(['J', 'K', 'L', 'M', 'N', 'T', 'F', 'CA', 'PH', 'PM']), LIGHT = /^(blue|green|ora?nge)( line)?$/i, BOATS = /^(TRIA|AISF|TBSF|LSSF|SSSF|OAS|HB|OA|RCH|SEA|SSF|VJO)(-\d+)?$/;
@@ -53,40 +54,39 @@ export function sift(b) {
   return out;
 }
 
-/** The one place that asks 511.org: at most every 65 seconds, and ever more rarely (up to 15 minutes) while it fails. */
+/** The one place that asks the railroads: each feed no more often than its share, and ever more rarely (up to 15 minutes) while it fails. */
 export class Gate {
-  constructor(ctx, env) { this.ctx = ctx; this.env = env; }
-  async fetch() {
-    this.state ||= await this.ctx.storage.get('state') || { asked: 0, fails: 0, got: 0, body: null };
-    const now = Date.now() / 1000, s = this.state, wait = Math.min(900, EVERY * 2 ** s.fails);
-    if (now - s.asked >= wait && !this.asking && this.env.KEY_511) this.asking = this.ask(now).finally(() => { this.asking = null; });
-    await this.asking;
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; this.feeds = {}; this.asking = {}; }
+  async fetch(request) {
+    const { pathname: path } = new URL(request.url), { every, url, keep } = FEEDS[path], now = Date.now() / 1000, from = url(this.env);
+    const s = this.feeds[path] ||= await this.ctx.storage.get(path) || { asked: 0, fails: 0, got: 0, body: null };
+    if (from && !this.asking[path] && now - s.asked >= Math.min(900, every * 2 ** s.fails)) this.asking[path] = this.ask(path, s, from, keep, now).finally(() => { this.asking[path] = null; });
+    await this.asking[path];
     // The last good feed is still worth having for a while; the page judges its age by the feed's own clock.
     return s.body && Date.now() / 1000 - s.got < 240 ? new Response(s.body) : new Response(null, { status: 503 });
   }
-  async ask(now) {
-    const s = this.state; s.asked = now; s.fails++; await this.ctx.storage.put('state', s); // counted before asking, so nothing that goes wrong can ask twice
+  async ask(path, s, from, keep, now) {
+    s.asked = now; s.fails++; await this.ctx.storage.put(path, s); // counted before asking, so nothing that goes wrong can ask twice
     try {
-      const r = await fetch(REST + this.env.KEY_511, { signal: AbortSignal.timeout(12000) });
-      if (!r.ok) return;
-      s.body = sift(new Uint8Array(await r.arrayBuffer())); s.got = now; s.fails = 0; await this.ctx.storage.put('state', s);
+      const r = await fetch(from, { signal: AbortSignal.timeout(12000) }); if (!r.ok) return;
+      s.body = keep(new Uint8Array(await r.arrayBuffer())); s.got = now; s.fails = 0; await this.ctx.storage.put(path, s);
     } catch { /* its message could hold the address, and the address holds the key */ }
   }
 }
 
+const held = new Map(); // answers kept for a few seconds in this machine's own memory, so that a crowd of visitors does not all go to the gate
+
 export default {
-  async fetch(request, env, ctx) {
-    const { pathname } = new URL(request.url), open = Object.hasOwn(OPEN, pathname) ? OPEN[pathname] : null;
-    if (!open && pathname !== '/rest') return new Response('Not found', { status: 404, headers: HEAD });
+  async fetch(request, env) {
+    const { pathname } = new URL(request.url), now = Date.now();
+    if (!Object.hasOwn(FEEDS, pathname)) return new Response('Not found', { status: 404, headers: HEAD });
     if (request.method !== 'GET') return new Response('Only GET', { status: 405, headers: { ...HEAD, Allow: 'GET' } });
-    const slot = new Request('https://relay.invalid' + pathname), hit = await caches.default.match(slot), pass = r => r.headers.has('X-Down') ? new Response('Feed unavailable', { status: 503, headers: HEAD }) : r;
-    if (hit) return pass(hit);
-    let r = null;
-    try { r = open ? await fetch(open.url, { signal: AbortSignal.timeout(12000) }) : await env.GATE.get(env.GATE.idFromName('511')).fetch('https://gate.invalid/'); } catch { /* down */ }
-    const keep = open ? open.keep : 15;
-    const out = r?.ok ? new Response(r.body, { headers: { ...HEAD, 'Content-Type': open ? open.type : 'application/x-protobuf', 'Cache-Control': `public, max-age=${keep}` } })
-      : new Response(null, { headers: { ...HEAD, 'X-Down': '1', 'Cache-Control': 'public, max-age=30' } }); // kept too, so an outage is not asked about by every visitor
-    ctx.waitUntil(caches.default.put(slot, out.clone()));
-    return pass(out);
+    let h = held.get(pathname);
+    if (!(h?.until > now)) {
+      let body = null;
+      try { const r = await env.GATE.get(env.GATE.idFromName('one')).fetch('https://gate.invalid' + pathname); if (r.ok) body = await r.arrayBuffer(); } catch { /* down */ }
+      held.set(pathname, h = { body, until: now + (body ? 10000 : 30000) });
+    }
+    return h.body ? new Response(h.body, { headers: { ...HEAD, 'Content-Type': 'application/x-protobuf', 'Cache-Control': 'public, max-age=10' } }) : new Response('Feed unavailable', { status: 503, headers: HEAD });
   },
 };

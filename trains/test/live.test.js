@@ -151,14 +151,14 @@ test('with a relay: preferred, left when it fails, tried again later', async () 
 });
 
 // --- the relay
+let era = 1.8e12; // each test starts a day later, because the relay remembers answers
 function cloud(answer) {
-  const kept = new Map(), store = new Map(), calls = [], logs = []; let clock = 1.8e12;
+  const store = new Map(), calls = [], logs = []; let clock = era += 864e5;
   mock.method(Date, 'now', () => clock); for (const m of ['log', 'error', 'warn']) mock.method(console, m, (...a) => logs.push(a.join(' ')));
-  globalThis.caches = { default: { async match(r) { const k = kept.get(r.url); return k && k.until > clock ? new Response(k.body, { headers: k.headers }) : undefined; }, async put(r, res) { kept.set(r.url, { body: await res.arrayBuffer(), headers: [...res.headers], until: clock + 1000 * /max-age=(\d+)/.exec(res.headers.get('Cache-Control'))[1] }); } } };
   mock.method(globalThis, 'fetch', async (url, o) => { calls.push(String(url)); return answer(String(url), o); });
-  const storage = { get: async k => structuredClone(store.get(k)), put: async (k, v) => { store.set(k, structuredClone(v)); } }, env = { KEY_511: 'sesame-key' }; let gate = new Gate({ storage }, env); env.GATE = { idFromName: n => n, get: () => gate };
-  const ask = async (path, method = 'GET') => { const work = []; const r = await relay.fetch(new Request('https://relay.test' + path, { method }), env, { waitUntil: p => work.push(p) }); await Promise.all(work); return r; };
-  return { ask, calls, logs, env, later: s => { clock += s * 1000; }, now: () => clock / 1000, forget: () => { gate = new Gate({ storage }, env); }, end: () => { mock.restoreAll(); delete globalThis.caches; } };
+  const storage = { get: async k => structuredClone(store.get(k)), put: async (k, v) => { store.set(k, structuredClone(v)); } }, env = { KEY_511: 'sesame-key' }; let gate = new Gate({ storage }, env); env.GATE = { idFromName: n => n, get: () => ({ fetch: url => gate.fetch(new Request(url)) }) };
+  const ask = (path, method = 'GET') => relay.fetch(new Request('https://relay.test' + path, { method }), env);
+  return { ask, city: path => env.GATE.get().fetch('https://gate.test' + path), calls, logs, env, later: s => { clock += s * 1000; }, now: () => clock / 1000, forget: () => { gate = new Gate({ storage }, env); }, end: () => mock.restoreAll() };
 }
 const told = async r => (await r.text()) + JSON.stringify([...r.headers]) + r.status;
 
@@ -166,7 +166,9 @@ test('relay: only its paths, only GET, shared answers, the open feed passed on',
   const c = cloud(async () => new Response(new Uint8Array([1, 2, 3])));
   assert.equal((await c.ask('/')).status, 404); assert.equal((await c.ask('/toString')).status, 404); assert.equal((await c.ask('/caltrain')).status, 404); assert.equal((await c.ask('/bart', 'POST')).status, 405); assert.equal(c.calls.length, 0);
   const r = await c.ask('/bart?x=1'); assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], [1, 2, 3]); assert.equal(r.headers.get('Access-Control-Allow-Origin'), '*');
-  await c.ask('/bart?x=2'); assert.equal(c.calls.length, 1); c.end();
+  await c.ask('/bart?x=2'); assert.equal(c.calls.length, 1);
+  for (let i = 0; i < 600; i++) { await Promise.all([c.ask('/bart'), c.city('/bart'), c.city('/bart')]); c.later(1); } // ten minutes of visitors from several cities
+  assert.ok(c.calls.length <= 41 && c.calls.length > 30, `${c.calls.length} in ten minutes`); assert.ok(c.calls.every(u => u === 'https://api.bart.gov/gtfsrt/tripupdate.aspx')); c.end();
 });
 
 test('relay: 511 asked under 60 times an hour however it goes, and the key stays inside', async () => {
