@@ -9,7 +9,7 @@ Working notes for whoever picks this up. Delete this `notes` folder before the b
 files; BART's present and next timetables may now overlap without doubling trains.
 
 **Stopped midway:** eight builders were about five minutes in and had written nothing here: pictures, city detail, line bundles, 3D trains, landmarks,
-live feeds, trip planner, data terms. Their briefs are in `builders.js`. Recording of live feeds for accuracy tests was stopped early too.
+live feeds, trip planner, data terms (now done: `credits.md`). Their briefs are in `builders.js`. Recording of live feeds for accuracy tests was stopped early too.
 
 **Exact next step:** run the briefs in `builders.js` again from the start, two or three at a time to go easy on usage (bundles, live and planner need no
 map data; pictures and detail come before trains and landmarks). Then: three mock-ups of the page's look and pick one, `map/scene.js` and
