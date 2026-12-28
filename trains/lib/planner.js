@@ -180,7 +180,7 @@ const cable = l => l.kind === 'ride' && l.run.sys.key === 'muni' && ['CA', 'PH',
 const bother = j => 300 * j.changes + .6 * j.walk + 420 * j.legs.filter(cable).length + j.legs.reduce((s, l, i) => s + (i ? Math.max(0, l.dep - j.legs[i - 1].arr - 2400) : 0), 0);
 
 /**
- * Up to `max` sensible trips, in order of departure. Leave at `at`, or with by: true arrive by `at`. place: { sys, i } (a station) or { at: [lon, lat], name }.
+ * Up to `max` sensible trips: leave at `at`, in order of departure, or with by: true arrive by `at`, the last to leave first. place: { sys, i } (a station) or { at: [lon, lat], name }.
  * journey: { dep, arr, walk, changes, best, legs: [{ kind: 'ride', run, from, to, dep, arr } | { kind: 'walk', from: { name, p }, to, secs, metres, dep, arr }] }.
  * from and to index the run's stops. Being there already gives one journey without legs; nothing found gives an empty list.
  */
@@ -197,7 +197,7 @@ export function plans({ systems, from, to, at, by = false, max = 4 }) {
   if (foot < 1800 || (foot < 5400 && !all.some(j => by ? j.dep >= walk.dep : j.arr <= walk.arr))) all.push(walk);
   const worth = j => (by ? at - j.dep : j.arr - at) + bother(j);
   all.sort((x, y) => worth(x) - worth(y)); if (all[0]) all[0].best = true;
-  return all.slice(0, max).sort((x, y) => x.dep - y.dep || x.arr - y.arr);
+  return all.slice(0, max).sort((x, y) => (by ? y.dep - x.dep : x.dep - y.dep) || x.arr - y.arr); // who has to be there by a time looks for the last way that does it
 }
 
 // Whether trip o makes trip j pointless: as good in time but for a few minutes that its fewer changes and shorter walks are worth, or much quicker.

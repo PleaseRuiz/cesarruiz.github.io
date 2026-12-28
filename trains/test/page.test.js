@@ -11,7 +11,8 @@ import { band, until, truth } from '../ui/words.js';
 import { trainCard, doing, inWords } from '../ui/train.js';
 import { stationCard, board, calls } from '../ui/station.js';
 import { noticesCard } from '../ui/notices.js';
-import { scenic } from '../ui/bar.js';
+import { scenic, rideBar } from '../ui/bar.js';
+import { tripPlanner } from '../ui/trip.js';
 import { bundles } from '../lib/bundles.js';
 import { stations as marks, names, places } from '../map/network.js';
 
@@ -110,7 +111,21 @@ test('whose timetable has ended, and only whose', () => {
 
 test('live is only said of now', () => {
   const { bart } = sys, t = NOON, i = station('bart', 'MacArthur'), r = board(bart, i, t)[0].rows[0].trains[0].run; bart.live = { time: t, source: 'BART', trips: new Map([[r.trip[0], { late: 300, date: r.ymd }]]) }; apply(bart);
-  assert.match(says('bart', 'MacArthur', t), /live , 5 min late/); assert.doesNotMatch(says('bart', 'MacArthur', t, { replay: true }), /live/); assert.match(says('bart', 'MacArthur', t, { replay: true }), /timetable and latest reports.*5 min late/); bart.live = null; apply(bart);
+  assert.match(says('bart', 'MacArthur', t), /live , 5 min late/); assert.doesNotMatch(says('bart', 'MacArthur', t, { replay: true }), /live/); assert.match(says('bart', 'MacArthur', t, { replay: true, today: r.ymd }), /timetable and latest reports.*5 min late/); assert.match(says('bart', 'MacArthur', t, { replay: true, today: '20261224' }), /BART by the timetable/); bart.live = null; apply(bart);
+});
+
+test('a card says which day and hour it shows, when that is not now', () => {
+  const run = out(runsOn(sys.caltrain, NOON), NOON)[0], sub = today => String(trainCard(run, { t: NOON, replay: true, out: true, today }).sub);
+  assert.match(says('caltrain', 'Palo Alto', NOON, { replay: true, today: '20261222' }), /^At 12:30 PM, the time on the map/); assert.match(says('caltrain', 'Palo Alto', NOON, { replay: true, today: '20261228' }), /^At 12:30 PM on Tue, Dec 22, the time on the map/); assert.doesNotMatch(says('caltrain', 'Palo Alto', NOON, { today: '20261222' }), /time on the map/);
+  assert.match(sub('20261228'), /, on Tue, Dec 22$/); assert.doesNotMatch(sub('20261222'), /Dec/); assert.match(plainly(rideBar(run, NOON, ['12:30 PM', 'Dec 22, 60×'])), /12:30 PM ?, ?Dec 22, 60×/); assert.doesNotMatch(plainly(rideBar(run, NOON, '')), /Dec/);
+});
+
+test('a planned trip names the notices that matter to it, and no others', () => {
+  let list = []; const at = name => ({ sys: sys.bart, i: station('bart', name) }), id = name => [sys.bart.stations[station('bart', name)][3]], trip = tripPlanner({ systems: () => [sys.bart], now: () => ({ t: NOON, live: true, real: NOON }), alerts: () => list, near: () => null, recent: () => [], here: null, chosen() {}, changed() {}, typing() {}, keyed: () => false, share: true });
+  trip.start({ from: at('SFO'), to: at('Embarcadero'), when: 'leave', at: NOON }); assert.doesNotMatch(plainly(trip.card().main), /notice/i);
+  list = [['delay', 'Trouble at Daly City', id('Daly City')], ['delay', 'Trouble at Fremont', id('Fremont')], ['elevator', 'Elevator out at Embarcadero', id('Embarcadero')], ['elevator', 'Elevator out at Daly City', id('Daly City')], ['delay', 'Trouble everywhere', []], ['notice', 'New hats', []]].map(([kind, title, stations]) => ({ kind, title, stations }));
+  const text = plainly(trip.card().main); for (const s of ['Trouble at Daly City', 'Elevator out at Embarcadero', 'Trouble everywhere', '3 notices']) assert.ok(text.includes(s), s); for (const s of ['Fremont', 'Elevator out at Daly City', 'hats', 'right now']) assert.ok(!text.includes(s), s);
+  trip.start({ from: at('SFO'), to: at('Embarcadero'), when: 'leave', at: NOON + 86400 }); assert.match(plainly(trip.card().main), /Notice, right now/);
 });
 
 test('on the map the city keeps its name, and its Caltrain station says what it is', () => {

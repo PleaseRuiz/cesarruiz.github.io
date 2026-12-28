@@ -7,6 +7,17 @@ import { SYSTEMS } from '../lib/look.js';
 const out = (url, text) => html`<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
 const SOURCE = { BART: "BART's open departures board, read every 30 seconds", 'BART trips': "BART's open trip feed, read every 30 seconds", Amtraker: 'positions from Amtraker, read every 3 minutes', 511: '511.org' };
 
+/** For whoever is new here: what each of them is, and where it goes. */
+const WHAT = {
+  bart: 'The rapid transit of the whole region. Five lines, called by their colors, join San Francisco, both big airports, the East Bay and the north of San Jose.',
+  caltrain: 'Trains down the Peninsula from San Francisco to San Jose, a few of them on to Gilroy.',
+  smart: 'Trains through Sonoma and Marin counties, from Windsor to Larkspur, a short walk from the ferry.',
+  amtrak: 'Capitol Corridor: San Jose and Oakland to Sacramento and Auburn. Gold Runner: Oakland and Sacramento to Bakersfield. Amtrak\'s long-distance trains: the California Zephyr to Chicago, the Coast Starlight between Seattle and Los Angeles.',
+  muni: 'San Francisco\'s own: trams called by letters, J, K, L, M, N and T, old streetcars on the F line, and three cable car lines.',
+  vta: 'Trams in San Jose and Silicon Valley: the Blue, Green and Orange lines.',
+  ferry: 'Golden Gate Ferry sails to Marin County, San Francisco Bay Ferry to Oakland, Alameda, Richmond, Vallejo and South San Francisco.',
+};
+
 /** Until when a railroad's timetable is good. Some have two, from two companies. */
 function ends(sys, t) {
   const { ymd } = serviceDay(t), one = (end, lead) => { const day = dated(end).replace(/^\w+, /, '') + ', ' + end.slice(0, 4); return ymd > end ? `${lead}ended on ${day}. Its last week is repeated.` : `${lead}good until ${day}.`; };
@@ -24,6 +35,8 @@ export function about(root, { systems, feeds, t, look }) {
     <h2 id="about-name">About this map</h2>
     <p>The trains, light rail, cable cars and ferries of the San Francisco Bay Area: where they are now, and where the timetable puts them at any other time. Not on the map, among others: ACE and the airport AirTrain.</p>
     <fieldset class="looks"><legend>Colors</legend>${[['sun', 'By the sun'], ['day', 'Day'], ['night', 'Night']].map(([v, s]) => html`<label><input type="radio" name="look" value="${v}" ${v === look ? html`checked` : ''}><span>${s}</span></label>`)}</fieldset>
+    <h3>Which is which</h3>
+    <table>${SYSTEMS.map(({ key, name }) => html`<tr><th scope="row">${name}</th><td>${WHAT[key]}</td></tr>`)}</table>
     <h3>What is live</h3>
     <table>${rows}</table>
     <p>A solid roof is a train reported live. A hollow roof runs by the timetable.</p>

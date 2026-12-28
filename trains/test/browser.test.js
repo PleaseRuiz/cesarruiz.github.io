@@ -51,7 +51,9 @@ async function open(address = '', [width, height, mobile] = [900, 640, false]) {
 const button = name => `[...document.querySelectorAll('button')].find(b => b.offsetParent && b.innerText.trim().startsWith(${JSON.stringify(name)}))`;
 
 test('the page opens with every railroad, its stations and its trains on the map', how, async () => {
-  const p = await open(); await p.see('trains().scene.map.areTilesLoaded()'); assert.deepEqual(lacking, []); // the map itself counts a picture that is missing as loaded
+  const p = await open(); await p.see('trains().scene.map.areTilesLoaded()'); assert.deepEqual(lacking, []);
+  // The map itself counts a picture that is missing as loaded, so ask for what only pictures can bring: hills, and the water of the near view.
+  await p.see('trains().scene.height([-122.4528, 37.7552]) > 60'); await p.run('void trains().scene.map.jumpTo({ center: [-122.39, 37.79], zoom: 13 })'); await p.see(`trains().scene.map.areTilesLoaded() && trains().scene.map.querySourceFeatures('detail', { sourceLayer: 'water' }).length > 0`);
   const marks = await p.run(`trains().scene.map.getSource('stations').getData().then(d => { const n = {}; for (const { properties: { k } } of d.features) n[k] = (n[k] || 0) + 1; return n; })`);
   for (const { key } of SYSTEMS) assert.ok(marks[key] > 5, `${key} has ${marks[key] || 0} stations on the map`);
   await p.see(`new Set(trains().runs.map(r => r.sys.key)).size === ${SYSTEMS.length}`);

@@ -6,10 +6,11 @@ import { line, title, subtitle } from '../lib/look.js';
 import { at, hav } from '../lib/geo.js';
 import { where } from '../lib/engine.js';
 
-export function rideBar(run, t) {
+/** when: what the map shows, if it is not now: ['5:31 PM', 'Dec 22, 60×'] */
+export function rideBar(run, t, when) {
   const d = doing(run, t);
   return html`<div class="line" style="${band(line(run.sys, run.pat.route).color)}"><b>${title(run)}</b><small>${subtitle(run)}</small></div>
-    <div class="to-come"><small>${d.what}</small><div class="sign">${d.name}</div></div>${bignum(d, t)}<button data-do="alight" data-id="alight">Stop</button>`;
+    <div class="to-come"><small>${d.what}</small><div class="sign">${d.name}</div>${when && html`<small class="at">${when.filter(Boolean).map((s, n) => html`${n > 0 && ', '}<span>${s}</span>`)}</small>`}</div>${bignum(d, t)}<button data-do="alight" data-id="alight">Stop</button>`;
 }
 
 // Where the ride is worth it: a region (west, south, east, north), the railroad, and the line if it matters; 'day': only a fine sight in daylight.
@@ -28,5 +29,5 @@ export function scenic(runs, t, last, dark) {
   const spot = r => { const d = where(r, t); return { p: at(r.track, d).p, d }; }; // where it is; the map draws trains far longer than life from above, and so not quite there
   const free = runs.filter(r => r !== last && t >= r.D[0]).map(r => [r, spot(r)]), any = l => l[Math.floor(Math.random() * l.length)], city = free.filter(([r, s]) => toCity(r, s, t)).map(x => x[0]); if (city.length && !last) return any(any(['ferry', 'caltrain', 'muni'].map(key => city.filter(r => r.sys.key === key)).filter(l => l.length)));
   const long = free.filter(([r]) => r.A[r.A.length - 1] - t >= 480), fit = SCENIC.filter(s => !dark || s[1] !== 'day').map(([key, id, w, s, e, n]) => long.filter(([r, { p }]) => r.sys.key === key && !(id?.test && !id.test(line(r.sys, r.pat.route).id)) && p[0] > w && p[0] < e && p[1] > s && p[1] < n).map(x => x[0])).concat([city]).filter(l => l.length);
-  return fit.length ? any(any(fit)) : any(runs.filter(r => r !== last && r.A[r.A.length - 1] - t > 300)) || null;
+  return fit.length ? any(any(fit)) : any(runs.filter(r => r !== last && r.A[r.A.length - 1] - t > 300)) || (runs.includes(last) ? last : null); // late at night there may be only that one
 }

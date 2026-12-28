@@ -4,7 +4,7 @@ import { band, until, bare, lateness, lent } from './words.js';
 import { departures } from '../lib/engine.js';
 import { line } from '../lib/look.js';
 import { at } from '../lib/geo.js';
-import { serviceDay, dayOf, back, clock, hour } from '../lib/time.js';
+import { serviceDay, dayOf, back, clock, date, hour } from '../lib/time.js';
 
 /** The lines that call at a station, in a few words: 'BART Red and Yellow lines', 'Muni J and N'. */
 export function calls(sys, i) {
@@ -75,20 +75,20 @@ function row(sys, r, t, i, replay) {
 }
 
 /** How the board of a railroad knows, when its rows do not say so themselves: '' while they do. */
-function basis(sys, i, t, replay) {
+function basis(sys, i, t, replay, today) {
   const { ymd } = serviceDay(t), own = new Set(sys.patterns.filter(p => p.stops.includes(i)).map(p => sys.routes[p.route][4])), odd = [...own].map(n => [n, lent(sys, n, ymd)]).filter(x => x[1]);
-  if (sys.live) return replay ? 'timetable and latest reports' : ''; if (!odd.length) return 'by the timetable';
+  if (sys.live) return !replay ? '' : ymd === today ? 'timetable and latest reports' : 'by the timetable'; if (!odd.length) return 'by the timetable';
   return odd.length < own.size ? `${sys.look.parts[odd[0][0]]}: ${odd[0][1].short}` : odd[0][1].short;
 }
 
-/** place: { sys, i, others: [{ sys, i }] }; alerts: the notices about it; replay: the map shows another time than now. */
-export function stationCard({ sys, i, others }, { t, alerts, replay, share }) {
+/** place: { sys, i, others: [{ sys, i }] }; alerts: the notices about it; replay: the map shows another time than now; today: what day it really is, '20261227'. */
+export function stationCard({ sys, i, others }, { t, alerts, replay, share, today }) {
   const all = [{ sys, i }, ...others], parts = all.map(p => ({ ...p, groups: board(p.sys, p.i, t) }));
   return {
     style: '--c:var(--sign-band);--on:var(--sign-ink)', name: sys.stations[i][0], sub: [...new Set(all.map(p => calls(p.sys, p.i)))].filter(Boolean).join('; '),
     top: alerts.length > 0 && html`<ul class="warn">${alerts.map(a => html`<li><b>${a.kind === 'elevator' ? 'Elevator' : 'Notice'}${replay && ', right now'}</b><span>${a.kind === 'elevator' ? a.text || a.title : a.title}</span></li>`)}</ul>`,
-    main: parts.map((p, n) => html`${(parts.length > 1 || basis(p.sys, p.i, t, replay)) && html`<h3 class="who">${p.sys.key === 'amtrak' ? 'Amtrak, Capitol Corridor' : p.sys.look.name}<small>${basis(p.sys, p.i, t, replay)}</small></h3>`}
-      ${p.groups.length ? p.groups.map(g => html`${g.toward && html`<h4 class="side">Toward ${g.toward}</h4>`}<ul class="board">${g.rows.map(r => row(p.sys, r, t, n, replay))}</ul>`) : html`<p class="side">Nothing leaves here in the next day.</p>`}`),
+    main: html`${replay && html`<p class="side">At ${clock(t)}${serviceDay(t).ymd !== today && ` on ${date(t)}`}, the time on the map.</p>`}${parts.map((p, n) => html`${(parts.length > 1 || basis(p.sys, p.i, t, replay, today)) && html`<h3 class="who">${p.sys.key === 'amtrak' ? 'Amtrak, Capitol Corridor' : p.sys.look.name}<small>${basis(p.sys, p.i, t, replay, today)}</small></h3>`}
+      ${p.groups.length ? p.groups.map(g => html`${g.toward && html`<h4 class="side">Toward ${g.toward}</h4>`}<ul class="board">${g.rows.map(r => row(p.sys, r, t, n, replay))}</ul>`) : html`<p class="side">Nothing leaves here in the next day.</p>`}`)}`,
     foot: html`<button class="first" data-do="from" data-sys="${sys.key}" data-i="${i}">Trip from here</button><button data-do="to" data-sys="${sys.key}" data-i="${i}">Trip to here</button>${share && html`<button class="share" data-do="share">Share</button>`}`,
     extra: 240,
   };

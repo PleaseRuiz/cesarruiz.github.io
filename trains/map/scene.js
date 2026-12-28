@@ -1,7 +1,7 @@
 // The map itself: a relief model of the Bay with the railroads laid on it, by day and by night.
 import { packs } from './packs.js';
 import { json } from '../lib/get.js';
-import { tracks, stations, markers, marker, names, places, route, collection, mix, byZoom, beside, MARK } from './network.js';
+import { tracks, stations, markers, marker, names, places, route, collection, rgb, mix, byZoom, beside, MARK } from './network.js';
 import { GAP } from '../lib/bundles.js';
 
 const RISE = 1.4;                                                  // how much taller than life the hills are
@@ -26,6 +26,8 @@ function shade(v, m) {
 }
 const SKY = { 'sky-color': ['#6fa9d2', '#566a9a', '#050b16'], 'horizon-color': ['#dbe9ee', '#f4b27c', '#1c3a57'], 'fog-color': ['#dbe7e9', '#dba488', '#0d1d2e'], 'sky-horizon-blend': [.7, .85, .75], 'horizon-fog-blend': [.6, .7, .6], 'fog-ground-blend': [.62, .5, .5] };
 const SUN = { color: ['#fffaf0', '#ffd9b4', '#c3ccd8'], intensity: [.34, .42, .24] };
+/** The sky at the horizon, each part 0 to 1: what is far away takes its color. */
+export const air = m => rgb(shade(SKY['horizon-color'], m)).map(x => x / 255);
 const all = (table, m) => Object.fromEntries(Object.entries(table).map(([k, v]) => [k, shade(v, m)]));
 const sunlight = m => ({ anchor: 'map', position: [1.3, 315, 48], ...all(SUN, m) }); // from the northwest, like the painted hills
 

@@ -7,7 +7,7 @@ const put = v => v == null || v === false ? '' : Array.isArray(v) ? v.map(put).j
 export const html = (parts, ...values) => new Html(parts.reduce((s, p, i) => s + p + (i < values.length ? put(values[i]) : ''), ''));
 
 const shown = new WeakMap(); let held = null; // what a finger is on: Safari on an iPhone does not say so by itself
-if (globalThis.document) { addEventListener('pointerdown', e => { held = e.target; }, true); for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => { const was = held; setTimeout(() => { if (held === was) held = null; }, 50); }, true); }
+if (globalThis.document) { addEventListener('pointerdown', e => { held = e.button ? null : e.target; }, true); addEventListener('blur', () => { held = null; }); for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => { const was = held; setTimeout(() => { if (held === was) held = null; }, 50); }, true); }
 /** Puts HTML into an element, only if it changed; the focus stays on the button with the same data-id. gently: not while a finger is on it, or the tap would be lost. */
 export function fill(el, content, gently) {
   const text = put(content); if (shown.get(el) === text || (gently && (el.contains(held) || el.matches(':active')))) return false;

@@ -7,7 +7,7 @@ const LIGHT = { tram: 1, streetcar: 2, cable: 2 }; // 0 railroads, 1 light rail,
 const WALK = 250; // metres: stations of two systems this close are one place to change
 
 // --- colors ----------------------------------------------------------------------------------------------------------------
-const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+export const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 /** A color between two others, f = 0 .. 1. */
 export const mix = (a, b, f) => { const p = rgb(a), q = rgb(b); return '#' + p.map((x, i) => Math.round(x + (q[i] - x) * f).toString(16).padStart(2, '0')).join(''); };
 /** A line color as it is drawn at night: the dark ones are lifted until they glow on dark ground, the light ones stay. */

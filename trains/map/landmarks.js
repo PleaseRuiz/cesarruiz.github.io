@@ -357,13 +357,13 @@ function models() {
 
 /** Where the drawn ground ends: MapLibre stops it short of the horizon. [how deep in the view that is, whether it is in the picture: 0 to 1] What lies beyond would hang in the sky. */
 export function brink(map, { projectionMatrix: p }) {
-  const { fov, height, centerOffset } = map.transform, look = map.getPitch() * Math.PI / 180, edge = look + Math.atan(Math.min(.85 / Math.tan(look), Math.tan(1.5577 - look)));
-  return [p[14] / (1 + p[10]), smooth(edge - .03, edge, look + fov * Math.PI / 180 * (.5 + centerOffset.y / height))];
+  const { height, centerOffset, cameraToCenterDistance: cam, elevation, pixelsPerMeter } = map.transform, look = Math.max(.01, map.getPitch() * Math.PI / 180), end = p[14] / (1 + p[10]), up = cam * Math.cos(look) + elevation * pixelsPerMeter; // up: the camera above the sea
+  return [end, smooth(0, .03 * cam, height / 2 + centerOffset.y - (end * Math.cos(look) - up) / Math.sin(look) / end * cam)]; // the edge of the sea's level, in pixels from the top of the window
 }
 
 // --- the layer ---------------------------------------------------------------------------------------------------------------
-/** The landmarks. height(lngLat) -> drawn height of the ground in metres. deck(lngLat) in the result: drawn height of the railroad bridge at Benicia there, else 0, so that trains can ride on it. */
-export function landmarksLayer({ map, height }) {
+/** The landmarks. air(mood) -> [r, g, b]: the color of the sky at the horizon, 0 to 1. height(lngLat) -> drawn height of the ground in metres. deck(lngLat) in the result: drawn height of the railroad bridge at Benicia there, else 0, so that trains can ride on it. */
+export function landmarksLayer({ map, height, air }) {
   const made = models(), { sites } = made, items = new Float32Array(SITES * 4), m = new Float32Array(16), d = new Float64Array(16), planes = new Float64Array(20); let gl = null, kit = null, mood = 0, full = true, dirty = true, sampled = 0;
   for (const s of sites) s.base = 0;
   const stale = () => { dirty = true; }, lost = () => { kit = null; }; // the page adds the layer again after the context is back, and it builds itself anew
@@ -397,7 +397,7 @@ export function landmarksLayer({ map, height }) {
     });
     if (!any) return; if (!kit) { gl = context; build(); }
     const near = px < 30, { starts } = made, far = [-args.projectionMatrix[10], args.projectionMatrix[14], args.nearZ * 1.02, haze], from = [...eye(), map.getPixelRatio()];
-    const use = ({ p, u }) => { gl.useProgram(p); gl.uniformMatrix4fv(u.uM, false, m); gl.uniform4fv(u.uDepth, far); gl.uniform4fv(u.uEye, from); gl.uniform4f(u.uSee, px, d[15], up, mood); gl.uniform4fv(u.uItem, items); gl.uniform1f(u.uSteep, steep()); return u; };
+    const use = ({ p, u }) => { gl.useProgram(p); gl.uniformMatrix4fv(u.uM, false, m); gl.uniform4fv(u.uDepth, far); gl.uniform4fv(u.uEye, from); gl.uniform4f(u.uSee, px, d[15], up, mood); gl.uniform4fv(u.uItem, items); gl.uniform1f(u.uSteep, steep()); gl.uniform3fv(u.uAir, air(mood)); return u; };
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     use(kit.body); gl.bindVertexArray(kit.solid.vao); gl.drawElements(gl.TRIANGLES, starts[near ? full ? 3 : 2 : 1], gl.UNSIGNED_INT, 0);
     gl.depthMask(false); gl.drawElements(gl.TRIANGLES, starts[near && full ? 5 : 4] - starts[3], gl.UNSIGNED_INT, starts[3] * 4);
@@ -439,27 +439,29 @@ vec4 seen(vec3 p, float nearer) {
 }
 // How far past the end of the drawn ground: 0 before it, 1 behind it. Nothing ends where the ground fills the picture (uDepth.w 0).
 float past(float w) { return uDepth.w * smoothstep(.70, .95, w * (1. - uDepth.x) / uDepth.y); }
-// What stands there would hang in the sky. So it rises from the haze: nothing of its foot, nothing at the edge of the ground, all of it above the horizon, and paler the farther away it is.
+// What stands there would hang in the sky. So it rises from the haze: nothing of its foot, nothing at the edge of the ground, all of it above the horizon, and nothing of what is very far.
 float haze(vec3 p, float foot0) {
   float end = uDepth.y / (1. - uDepth.x), foot = uM[0][3] * uEye.x + uM[1][3] * uEye.y + uM[3][3], down = (1. - p.z / uEye.z) * (end - foot) / max(uM[0][3] * p.x + uM[1][3] * p.y + uM[3][3] - foot, 1.); // down: 1 at the edge of the ground, 0 at the horizon
-  float far = distance(p.xy, uEye.xy); return (.1 + .85 * exp(-far / 13000.)) * (1. - smoothstep(.05, .95, down)) * smoothstep(0., 45. + .003 * far, p.z - foot0);
+  float far = distance(p.xy, uEye.xy); return (1. - smoothstep(12000., 16000., far)) * (1. - smoothstep(.05, .95, down)) * smoothstep(0., 45. + .003 * far, p.z - foot0);
 }
+// The farther away, the more of the sky's color it takes. Not by letting the sky through: walls and beams one behind the other would add up.
+float pale(vec3 p) { return .9 - .85 * exp(-distance(p.xy, uEye.xy) / 13000.); }
 float pixel(vec3 p) { return uSee.x * max(uM[0][3] * p.x + uM[1][3] * p.y + uM[2][3] * p.z + uM[3][3], 0.) / uSee.y; }
 `;
 const BODY_V = HEAD + NEAR + `
 layout(location=0) in vec3 aAt; layout(location=1) in vec3 aOff; layout(location=2) in float aHalf; layout(location=3) in vec4 aColor; layout(location=4) in vec4 aNormal; layout(location=5) in vec4 aHow;
-flat out int vKind; out vec4 vColor; out vec4 vNormal; out vec3 vPlace; out float vThin; out float vNear;
+flat out int vKind; out vec4 vColor; out vec4 vNormal; out vec3 vPlace; out float vThin; out float vNear; out float vAir;
 void main() {
   vec4 item = uItem[int(aHow.x)]; if (item.w == 0.) { gl_Position = vec4(0., 0., 2., 1.); return; }
   float only = step(2000., item.z); item.z -= 4096. * only;
   vKind = int(aHow.y); vColor = aColor; vNormal = aNormal; vPlace = aAt + aOff;
   float rise = item.w < 0. ? uSee.z / uSteep : uSee.z; vec3 c = vec3(item.xy + aAt.xy * abs(item.w), item.z + aAt.z * rise); float px = pixel(c), least = aHow.z / 100. * (1. + .6 * smoothstep(20., 60., uSee.x)), s = max(1., (vKind == ${ROPE} ? .55 : least) * px / aHalf); // thin parts never get thinner than a set part of a pixel
   vThin = vKind == ${ROPE} ? min(1., 1.6 / s) * smoothstep(1.2, 4., least * 40. / px) : px;
-  c += aOff * vec3(s, s, max(s, rise)); gl_Position = seen(c, px * 1.5); float gone = past(gl_Position.w); vNear = vKind == ${SHADE} || vKind == ${GLOW} ? 1. - gone : mix(1. - only, haze(c, item.z), gone);
+  c += aOff * vec3(s, s, max(s, rise)); gl_Position = seen(c, px * 1.5); float gone = past(gl_Position.w); vNear = vKind == ${SHADE} || vKind == ${GLOW} ? 1. - gone : mix(1. - only, haze(c, item.z), gone); vAir = gone * pale(c);
   if (gone > 0. && vKind != ${ROPE} && dot(aNormal.xyz, uEye.xyz - vec3(item.xy, c.z)) < 0.) gl_Position = vec4(0., 0., 2., 1.); // or the far walls would show through the near ones
 }`;
 const BODY_F = HEAD + `
-flat in int vKind; in vec4 vColor; in vec4 vNormal; in vec3 vPlace; in float vThin; in float vNear; out vec4 color;
+flat in int vKind; in vec4 vColor; in vec4 vNormal; in vec3 vPlace; in float vThin; in float vNear; in float vAir; uniform vec3 uAir; out vec4 color;
 float dice(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
   float night = uSee.w; if (vNear <= .01) discard;
@@ -473,7 +475,7 @@ void main() {
   }
   vec3 dusk = dark + mix(base, vec3(.62), .16) * lamp * lit * (1.12 - .42 * warm * smoothstep(70., 230., vPlace.z)) * (.55 + .25 * abs(n.x + n.y) - .25 * n.z); vec3 c = mix(day, dusk, night);
   c = mix(c, mix(vec3(1.), vec3(c.r), .3), smoothstep(20., 60., uSee.x) * .35 * (1. - night) * step(base.r - base.b, .25)); // from afar gray bridges are paler, to stand out from the water
-  float a = vKind == ${ROPE} ? vThin * .8 : 1.; a *= vNear; color = vec4(c * a, a);
+  c = mix(c, uAir, vAir); float a = vKind == ${ROPE} ? vThin * .8 : 1.; a *= vNear; color = vec4(c * a, a);
 }`;
 const LAMP_V = HEAD + NEAR + `
 layout(location=0) in vec3 aAt; layout(location=1) in vec2 aSize; layout(location=2) in vec4 aColor; layout(location=3) in vec4 aHow; uniform int uWet; flat out vec4 vLight;
@@ -483,7 +485,7 @@ void main() {
   float gone = past(uM[0][3] * c.x + uM[1][3] * c.y + uM[2][3] * c.z + uM[3][3]);
   if (uWet == 1) { c.z = -c.z; vec3 way = c - uEye.xyz; c = uEye.xyz + way * (uEye.z / (uEye.z - c.z)); c.z = 1.; power = .5 * (1. - .8 * abs(normalize(way).z)); } // the spot on the water where the eye sees the lamp's mirror image
   float px = pixel(c), size = max(aSize.x / px, 3.4), crowd = min(1., aSize.y / px / 5.); // from afar a row of lamps melts into a line of even brightness
-  gl_PointSize = min(size * (uWet == 1 ? 3.4 : 1.), 60.) * uEye.w; vLight = vec4(aColor.rgb, power * mix(crowd, 1., .12) * mix(.8, 1., smoothstep(3.4, 8., size)) * uSee.w); gl_Position = seen(c, px * 3. + 4.); vLight.a *= uWet == 1 ? 1. - gone : mix(1., haze(c, item.z), gone);
+  gl_PointSize = min(size * (uWet == 1 ? 3.4 : 1.), 60.) * uEye.w; vLight = vec4(aColor.rgb, power * mix(crowd, 1., .12) * mix(.8, 1., smoothstep(3.4, 8., size)) * uSee.w); gl_Position = seen(c, px * 3. + 4.); vLight.a *= uWet == 1 ? 1. - gone : mix(1., haze(c, item.z) * (1. - pale(c)), gone);
 }`;
 const LAMP_F = HEAD + `
 flat in vec4 vLight; uniform int uWet; out vec4 color;

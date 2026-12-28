@@ -37,6 +37,8 @@ export function cardFrame({ root, wide, still, sized }) {
       if (fresh || changed.some(Boolean)) { if (fresh && !still) { root.classList.add('held'); fit(); root.offsetHeight; root.classList.remove('held'); } else if (!held) fit(); }
       return changed[0];
     },
+    /** Scrolls the card's list to one of its parts, unless its start is in view. */
+    show(which) { const el = main.querySelector(which); if (!el) return; const a = main.getBoundingClientRect(), y = el.getBoundingClientRect().top; if (y < a.top || y > Math.min(a.bottom, page() - foot.offsetHeight) - 90) main.scrollTop += y - a.top - 34; },
     /** While a field is typed in, its suggestions get all the room there is: on phones the sheet stands as high as it can, on top of the keyboard. */
     grow(on) { if (root.hidden || on === typing) return; typing = on; root.classList.toggle('typing', on); if (!wide()) turn(on); },
     hide() { root.hidden = true; full = typing = false; root.classList.remove('typing'); }, fit,

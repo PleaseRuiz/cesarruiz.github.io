@@ -47,7 +47,7 @@ export function dayStrip({ root, clock, moved }) {
       draw(t); const { from } = strip(t), x = Math.max(0, Math.min(1, (t - from) / LONG)), now = (clock.real() - from) / LONG, is = clock.live;
       ribbon.style.setProperty('--x', (100 * x).toFixed(3) + '%'); ribbon.style.setProperty('--now', (100 * now).toFixed(3) + '%'); ribbon.classList.toggle('away', !is && now > 0 && now < 1);
       say(time, say12(t)); say(day, date(t)); mark(ribbon, 'aria-valuenow', Math.round((t - from) / 60)); mark(ribbon, 'aria-valuetext', `${say12(t)}, ${date(t)}`);
-      mark(live, 'aria-pressed', is); say(play, clock.speed || held?.speed ? 'Pause' : 'Play'); for (const b of go.querySelectorAll('.num')) mark(b, 'aria-pressed', (clock.speed || pace) === +b.dataset.pace);
+      live.classList.toggle('on', is); say(live, is ? 'Live' : 'Now'); mark(live, 'aria-label', is ? 'Live' : 'Back to now'); say(play, clock.speed || held?.speed ? 'Pause' : 'Play'); for (const b of go.querySelectorAll('.num')) mark(b, 'aria-pressed', (clock.speed || pace) === +b.dataset.pace);
     },
   };
 }

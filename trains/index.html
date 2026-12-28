@@ -75,7 +75,7 @@
 <section class="panel bar" id="bar" aria-label="Riding along" hidden></section>
 
 <section class="panel day" id="day" aria-label="Time shown on the map">
-  <div class="now"><div class="num"></div><button data-pace="live" aria-pressed="true">Live</button><div class="date"><button data-pace="before" aria-label="Previous day"></button><span></span><button data-pace="after" aria-label="Next day"></button></div></div>
+  <div class="now"><div class="num"></div><button class="on" data-pace="live">Live</button><div class="date"><button data-pace="before" aria-label="Previous day"></button><span></span><button data-pace="after" aria-label="Next day"></button></div></div>
   <div class="ribbon" role="slider" tabindex="0" aria-label="Time of day" aria-valuemin="0" aria-valuemax="1440"><canvas></canvas><div class="ahead"></div><div class="hours" aria-hidden="true"></div><div class="mark"></div></div>
   <div class="go" role="group" aria-label="Pace"><button class="play" data-pace="play">Play</button><button class="num" data-pace="1">1×</button><button class="num" data-pace="10">10×</button><button class="num" data-pace="60">60×</button><button class="num" data-pace="300">300×</button></div>
   <button class="shut" data-do="fold" aria-label="Close"></button>
@@ -85,7 +85,7 @@
 
 <div id="map"></div>
 <button class="panel home" id="home" data-do="home" hidden>Whole Bay</button>
-<div class="credit" id="credit"><button data-do="credits" aria-expanded="false">Credits</button><p><span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></span><span id="amtraker">, <span>Amtrak positions: <a href="https://amtraker.com" target="_blank" rel="noopener">Amtraker</a></span></span></p></div>
+<div class="credit" id="credit"><button data-do="credits" aria-expanded="false">Credits</button><p><span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></span>, <span>Amtrak positions: <a href="https://amtraker.com" target="_blank" rel="noopener">Amtraker</a></span></p></div>
 <div class="tip" id="tip" aria-hidden="true" hidden></div>
 <p class="panel word" id="word" role="alert" hidden></p>
 <p class="hidden" id="said" role="status" aria-live="polite"></p>

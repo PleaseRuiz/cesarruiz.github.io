@@ -1,6 +1,6 @@
 // The card of one train: where it is going, how we know where it is, and its stops.
 import { html } from './dom.js';
-import { band, until, bare, truth, glyph, spoken } from './words.js';
+import { band, until, bare, truth, glyph, spoken, dated } from './words.js';
 import { next, where, over } from '../lib/engine.js';
 import { line, title, subtitle } from '../lib/look.js';
 
@@ -20,12 +20,12 @@ export const bignum = (d, t) => d.at === null || d.stands ? '' : html`<div class
 export const called = run => `${title(run)}, ${subtitle(run)}`;
 export const inWords = (run, t, replay) => { const d = doing(run, t), { lead, rest } = truth(run, t, replay); return `${called(run)}. ${d.what} ${d.name}${d.at === null || d.stands ? '' : ' ' + spoken(d.at, t)}. ${lead} ${rest}`; };
 
-/** out: it is on the map now, so one can ride along. */
-export function trainCard(run, { t, replay, out, share }) {
+/** out: it is on the map now, so one can ride along. today: what day it really is, '20261227'. */
+export function trainCard(run, { t, replay, out, share, today }) {
   const { color } = line(run.sys, run.pat.route), d = doing(run, t), { lead, rest } = truth(run, t, replay), { cars } = run.report || {}, { on, noentry, noexit } = run.pat, last = run.D.length - 1, off = run.cancelled;
   const gone = i => !off && t >= (i < last || on ? run.D[i] : run.A[i]), only = i => noentry?.includes(i) ? 'only to get off' : noexit?.includes(i) ? 'only to get on' : '', at = i => bare(i ? run.A[i] : run.D[0]);
   return {
-    style: band(color), name: title(run), sub: [subtitle(run), cars && `${cars} cars`, run.pat.from && `from ${run.pat.from}`].filter(Boolean).join(', '),
+    style: band(color), name: title(run), sub: [subtitle(run), cars && `${cars} cars`, run.pat.from && `from ${run.pat.from}`, today && run.ymd !== today && `on ${dated(run.ymd)}`].filter(Boolean).join(', '),
     top: html`<div class="next"><div><small>${d.what}</small><div class="sign">${d.name}</div></div>${bignum(d, t)}</div>
       <p class="truth">${glyph(color, run.live)}<span><b>${lead}</b> ${rest}</span></p>`,
     main: html`<ol class="stops" data-roving>${run.pat.stops.map((s, i) => html`<li class="${gone(i) ? 'gone' : i === d.k && !off ? 'soon' : ''}"><button data-do="station" data-sys="${run.sys.key}" data-i="${s}" data-id="s${i}" tabindex="${i === d.k ? 0 : -1}"><span>${named(run, i)}${only(i) && html` <small>${only(i)}</small>`}</span><time>${off ? html`<s>${at(i)}</s>` : at(i)}</time></button></li>`)}

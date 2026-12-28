@@ -72,7 +72,7 @@ test('arriving by a time: nothing later would have done, and leaving then really
 test('the choices are few, sound, and none is pointless', () => {
   for (let n = 0; n < 80; n++) {
     const from = any(), to = any(), t = at(WED, 5 + rnd(18), rnd(60)), by = n % 3 === 0, l = ask(from, to, t, { by }); l.forEach(sound);
-    assert.ok(l.length <= 4); if (l.length) assert.equal(l.filter(j => j.best).length, 1);
+    assert.ok(l.length <= 4); if (l.length) assert.equal(l.filter(j => j.best).length, 1); assert.ok(l.slice(1).every((j, i) => by ? j.dep <= l[i].dep : j.dep >= l[i].dep), 'the soonest first; to be there by a time, the last that will do');
     for (const j of l) { assert.ok(by ? j.arr <= t + 1 : j.dep >= t); for (const o of l) if (o !== j) assert.ok(!(o.dep >= j.dep && o.arr <= j.arr && o.changes <= j.changes && o.walk <= j.walk), 'dominated'); }
   }
 });
