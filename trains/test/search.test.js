@@ -1,0 +1,48 @@
+// What people type, and the station they mean. Real station lists, no network.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { SYSTEMS } from '../lib/look.js';
+import { system } from '../lib/engine.js';
+import { search, words } from '../lib/search.js';
+
+const S = SYSTEMS.map(l => system(l, JSON.parse(readFileSync(new URL(`../data/${l.key}.json`, import.meta.url)))));
+const first = (q, more) => { const r = search(S, q, more)[0]; return r ? `${r.sys.key} ${r.name}` : ''; };
+
+const MEANT = {
+  warm: 'bart Warm Springs', airport: 'bart SFO', sfo: 'bart SFO', oak: 'bart OAK Airport', 'oakland airport': 'bart OAK Airport', sjc: 'vta Metro/Airport', 'sf ferry': 'ferry SF Ferry Building', 'ferry building': 'ferry SF Ferry Building',
+  'downtown sj': 'caltrain San Jose Diridon', sj: 'caltrain San Jose Diridon', 'san jose': 'caltrain San Jose Diridon', diridon: 'caltrain San Jose Diridon', cal: 'bart Downtown Berkeley', berkeley: 'bart Downtown Berkeley', berkley: 'bart Downtown Berkeley',
+  ballpark: 'muni King & 2nd', zoo: 'muni SF Zoo', 16: 'bart 16th St Mission', sixteenth: 'bart 16th St Mission', '16th Street': 'bart 16th St Mission', 'Saint James': 'vta St James', 'twenty-second': 'caltrain 22nd Street', embarc: 'bart Embarcadero',
+  macarther: 'bart MacArthur', 'mac arthur': 'bart MacArthur', delnorte: 'bart El Cerrito Del Norte', 'del norte': 'bart El Cerrito Del Norte', sf: 'caltrain San Francisco', 'san francisco': 'caltrain San Francisco', oakland: 'bart 12th St Oakland', 'downtown oakland': 'bart 12th St Oakland',
+  'fishermans wharf': "muni Fisherman's Wharf", 'FISHERMAN’S': "muni Fisherman's Wharf", '4th and king': 'muni 4th & King', 'sf caltrain': 'caltrain San Francisco', stanford: 'caltrain Palo Alto', 'pier 39': 'muni Embarcadero & Stockton', 'jack london': 'ferry Jack London Square', 'levis stadium': 'vta Great America', dublin: 'bart Dublin / Pleasanton',
+  pleasenton: 'bart Dublin / Pleasanton', 'mt view': 'caltrain Mountain View', 'mountain veiw': 'caltrain Mountain View', petaluma: 'smart Petaluma Downtown', 'santa rosa': 'smart Santa Rosa Downtown', sacramento: 'amtrak Sacramento', sausalito: 'ferry Sausalito', millbrea: 'bart Millbrae', antoch: 'bart Antioch', 'daly city': 'bart Daly City', 'half moon bay': '',
+};
+
+test('the first answer is the one people mean', () => {
+  const wrong = Object.entries(MEANT).map(([q, want]) => [q, want, first(q)]).filter(([, want, got]) => got !== want); assert.deepEqual(wrong, []);
+});
+
+test('stations of several railroads at one place are one answer, and different places are not', () => {
+  const both = q => { const r = search(S, q)[0]; return [r.sys.key, ...r.others.map(o => o.sys.key)].sort().join(); };
+  assert.equal(both('millbrae'), 'bart,caltrain'); assert.equal(both('diridon'), 'amtrak,caltrain,vta'); assert.equal(both('embarcadero'), 'bart,muni'); assert.equal(both('mountain view'), 'caltrain,vta'); assert.equal(both('richmond'), 'amtrak,bart');
+  assert.deepEqual(search(S, 'larkspur').map(r => r.sys.key).sort(), ['ferry', 'smart']); // 500 metres apart
+  const santa = search(S, 'santa clara').map(r => r.sys.key); assert.ok(santa.includes('caltrain') && santa.includes('vta'));
+});
+
+test('real stations come before street corners, and nearer places first', () => {
+  assert.equal(first('church'), 'muni Church'); assert.equal(first('powell'), 'bart Powell St'); assert.equal(first('castro'), 'muni Castro');
+  assert.equal(first('civic center', { near: [-121.9, 37.35] }), 'vta Civic Center'); assert.equal(first('civic center', { near: [-122.53, 38] }), 'smart Marin Civic Center'); assert.equal(first('civic center'), 'bart Civic Center');
+  assert.equal(first('', { near: [-122.268, 37.87] }), 'bart Downtown Berkeley'); assert.deepEqual(search(S, ''), []);
+});
+
+test('every station can be found by its own name', () => {
+  for (const sys of S) sys.stations.forEach((s, i) => {
+    const r = search(S, s[0], { near: [s[1], s[2]] }), hit = r.some(x => (x.sys === sys && x.i === i) || x.others.some(o => o.sys === sys && o.i === i)); assert.ok(hit, `${sys.key} ${s[0]}`);
+  });
+});
+
+test('odd input is harmless, and answers come at once', () => {
+  for (const q of ['', '   ', '???', '<b>', '\\', '(', 'x'.repeat(500), '1', 'é', '🚆']) assert.ok(Array.isArray(search(S, q)));
+  assert.deepEqual(words('Embarcádero & Saint Twenty-Second Street'), ['embarcadero', 'st', '22nd', 'st']);
+  const list = Object.keys(MEANT), t = performance.now(); for (const q of list) search(S, q); const ms = (performance.now() - t) / list.length; assert.ok(ms < 15, `${ms} ms each`);
+});
