@@ -1,0 +1,32 @@
+# Once a week: fetch the railroads' current timetables and, if any changed and every check passes, save them to the site.
+# A railroad whose new file looks wrong keeps its old one, and this run is marked failed so that GitHub sends a notice.
+# To stop it: GitHub > Actions > Weekly timetable refresh > ... > Disable workflow.
+name: Weekly timetable refresh
+on:
+  schedule:
+    - cron: '23 10 * * 2' # Tuesdays, 2:23 or 3:23 in the morning in California
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: trains-timetables
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - id: build
+        run: python3 -I trains/tools/build_timetable.py
+        continue-on-error: true
+      - run: node --test trains/test/*.test.js
+      - name: Save what changed
+        run: |
+          git add trains/data
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh the train timetables'
+          git push
+      - name: Report a railroad that could not be refreshed
+        if: steps.build.outcome == 'failure'
+        run: echo 'At least one timetable was not updated. See the build step above.' && exit 1
