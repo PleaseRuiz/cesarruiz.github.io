@@ -1,31 +1,37 @@
 // "About this map": what is live, what is timetable, whose data it is, and the choice between day and night.
 import { html, fill } from './dom.js';
-import { ago, ended } from './words.js';
-import { date, dayOf } from '../lib/time.js';
+import { ago, dated } from './words.js';
+import { serviceDay } from '../lib/time.js';
 import { SYSTEMS } from '../lib/look.js';
 import { RELAY } from '../settings.js';
 
 const out = (url, text) => html`<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
-const SOURCE = { BART: "BART's open departures board, read every 30 seconds", Amtraker: 'positions from Amtraker, read every 3 minutes', 511: '511.org' };
+const SOURCE = { BART: "BART's open departures board, read every 30 seconds", 'BART trips': "BART's open trip feed, read every 30 seconds", Amtraker: 'positions from Amtraker, read every 3 minutes', 511: '511.org' };
+
+/** Until when a railroad's timetable is good. Some have two, from two companies. */
+function ends(sys, t) {
+  const { ymd } = serviceDay(t), one = (end, lead) => { const day = dated(end).replace(/^\w+, /, '') + ', ' + end.slice(0, 4); return ymd > end ? `${lead}ended on ${day}. Its last week is repeated.` : `${lead}good until ${day}.`; };
+  return sys.until.length > 1 ? `. ${sys.until.map((end, n) => one(end, `${sys.look.parts[n]}: `)).join(' ')}` : one(sys.until[0], ', ');
+}
 
 /** systems: Map of those loaded; feeds: lib/live.js; t: the real time. */
 export function about(root, { systems, feeds, t, look }) {
   const rows = SYSTEMS.map(({ key, name }) => {
-    const sys = systems.get(key), { state, source, at } = feeds.status(key), last = sys && dayOf(sys.until.reduce((a, b) => a < b ? a : b)).zero + 43200;
-    return html`<tr><th scope="row">${name}</th><td>${!sys ? 'Not loaded' : state === 'live' ? html`<b class="live">Live</b>, ${SOURCE[source]}. Last heard ${ago(Math.max(0, t - at))}.` : html`<b>Timetable</b>${ended(sys, t) ? `, which ended on ${date(last)}. Its last week is repeated.` : `, good until ${date(last)}.`}`}</td></tr>`;
+    const sys = systems.get(key), { state, source, at } = feeds.status(key);
+    return html`<tr><th scope="row">${name}</th><td>${!sys ? 'Not loaded' : state === 'live' ? html`<b class="live">Live</b>, ${SOURCE[source]}. Last heard ${ago(Math.max(0, t - at))}.` : html`<b>Timetable</b>${ends(sys, t)}`}</td></tr>`;
   });
   fill(root.querySelector('.text'), html`
     <h2 id="about-name">About this map</h2>
-    <p>Every train, tram, cable car and ferry of the San Francisco Bay Area, where it is now or was at any time of the day.</p>
+    <p>The trains, light rail, cable cars and ferries of the San Francisco Bay Area: where they are now, and where the timetable puts them at any other time. Not on the map, among others: ACE and the airport AirTrain.</p>
     <fieldset class="looks"><legend>Colors</legend>${[['sun', 'By the sun'], ['day', 'Day'], ['night', 'Night']].map(([v, s]) => html`<label><input type="radio" name="look" value="${v}" ${v === look ? html`checked` : ''}><span>${s}</span></label>`)}</fieldset>
     <h3>What is live</h3>
     <table>${rows}</table>
     <p>A solid roof is a train reported live. A hollow roof runs by the timetable.</p>
-    <p>BART's board says when trains leave, not where they are, so their places between stations are worked out from those times. Timetable trains are worked out the same way. Amtrak, Capitol Corridor and Gold Runner trains report their position by satellite every few minutes; what lies between two reports is worked out too. Nobody publishes where the Oakland Airport shuttle is.</p>
+    <p>BART says when trains come and go, not where they are, so their places between stations are worked out from those times. Timetable trains are worked out the same way. Amtrak, Capitol Corridor and Gold Runner trains report their position by satellite every few minutes; what lies between two reports is worked out too. Nobody publishes where the Oakland Airport shuttle is.</p>
     <h3>Getting around</h3>
     <p>Drag to move, pinch or scroll to come closer, and drag with two fingers or the right mouse button to turn and tilt. On a keyboard, press / to search and Escape to close. While riding along, plus and minus change the distance.</p>
     <h3>Whose trains, whose data</h3>
-    <p>Timetables are the ones BART, Caltrain, SMART, Amtrak, Capitol Corridor, Gold Runner, the SFMTA, VTA, Golden Gate Ferry and San Francisco Bay Ferry publish for apps. Live reports come from BART's open departures board and from Amtraker (${out('https://amtraker.com', 'amtraker.com')}), a volunteer project whose data is open under the ${out('https://opendatacommons.org/licenses/by/1-0/', 'Open Data Commons Attribution License')}. ${RELAY ? 'Caltrain, SMART, Muni, VTA and the ferries report through 511.org.' : 'Everything else follows its timetable.'} The San Francisco Bay Ferry timetable is made available under the same license.</p>
+    <p>Timetables are the ones BART, Caltrain, SMART, Amtrak, Capitol Corridor, Gold Runner, the SFMTA, VTA, Golden Gate Ferry and San Francisco Bay Ferry publish for apps. Live reports come from BART's own open data and from Amtraker (${out('https://amtraker.com', 'amtraker.com')}), a volunteer project whose data is open under the ${out('https://opendatacommons.org/licenses/by/1-0/', 'Open Data Commons Attribution License')}. ${RELAY ? 'Caltrain, SMART, Muni, VTA and the ferries report through 511.org.' : 'Everything else follows its timetable.'} The San Francisco Bay Ferry timetable is made available under the same license.</p>
     <h3>The map</h3>
     <p>© ${out('https://www.openstreetmap.org/copyright', 'OpenStreetMap contributors')} and Overture Maps Foundation. Heights: U.S. Geological Survey and NOAA, by way of Mapzen's terrain tiles. Drawn with MapLibre. Lettering: Barlow.</p>
     <h3>Not official</h3>

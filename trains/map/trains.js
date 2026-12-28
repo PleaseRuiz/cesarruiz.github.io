@@ -1,7 +1,7 @@
 // The moving vehicles, drawn straight on the graphics card as a MapLibre custom layer. Every car is one copy of a model from models.js, laid between two
 // points of its own track. At most four draw calls: shadows and light on the ground, the see-through shapes of hidden trains, the trains, their lamps.
 import { line, vehicle } from '../lib/look.js';
-import { where, speed } from '../lib/engine.js';
+import { where, speed, over } from '../lib/engine.js';
 import { gapAt } from '../lib/bundles.js';
 import { nearest, hav } from '../lib/geo.js';
 import { rollingStock, MATERIAL } from './models.js';
@@ -242,7 +242,7 @@ export function trainsLayer({ map, bundle, height, still }) {
           }
         }
         v.g = g; v.s = g + v.off;
-        const last = run.A[run.A.length - 1], grow = still ? 1 : clamp(Math.min(t - run.D[0] + 60, last + 40 - t) / 4, 0, 1), big = run.key === picked?.key || run.key === ridden?.key ? 1 : 0;
+        const last = over(run), grow = still ? 1 : clamp(Math.min(t - run.D[0] + 60, last + 40 - t) / 4, 0, 1), big = run.key === picked?.key || run.key === ridden?.key ? 1 : 0;
         if (grow !== v.grow) { v.grow = grow; moves = true; }
         if (big !== v.big) { v.big = still ? big : big ? Math.min(1, v.big + real * 5) : Math.max(0, v.big - real * 5); moves = true; }
         if (v.seen && Math.abs(v.s - v.shown) > .12 * cam.px) moves = true;

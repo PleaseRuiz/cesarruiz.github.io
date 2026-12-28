@@ -1,15 +1,16 @@
 // The card of one train: where it is going, how we know where it is, and its stops.
 import { html } from './dom.js';
 import { band, until, bare, truth, glyph, spoken } from './words.js';
-import { next, where } from '../lib/engine.js';
+import { next, where, over } from '../lib/engine.js';
 import { line, title, subtitle } from '../lib/look.js';
 
 const named = (run, k) => run.sys.stations[run.pat.stops[k]][0];
 
 /** What the train is doing: { what, name, at }, at being the moment it gets there or leaves. */
 export function doing(run, t) {
-  const n = run.D.length, k = next(run, t);
-  if (t >= run.A[n - 1]) return { what: 'Arrived', name: named(run, n - 1), at: null, k: n - 1 };
+  const n = run.D.length, k = next(run, t), { on } = run.pat;
+  if (run.cancelled) return { what: 'This train is', name: 'Canceled', at: null, k: 0 };
+  if (t >= over(run)) return { ...on ? { what: 'Gone on to', name: on } : { what: 'Arrived', name: named(run, n - 1) }, at: null, k: n - 1 };
   if (!k) return { what: 'Leaves', name: named(run, 0), at: run.D[0], k };
   return t >= run.A[k] ? { what: 'Standing at', name: named(run, k), at: run.D[k], k, stands: true } : { what: 'Next stop', name: named(run, k), at: run.A[k], k };
 }
@@ -21,13 +22,14 @@ export const inWords = (run, t, replay) => { const d = doing(run, t), { lead, re
 
 /** out: it is on the map now, so one can ride along. */
 export function trainCard(run, { t, replay, out }) {
-  const { color } = line(run.sys, run.pat.route), d = doing(run, t), { lead, rest } = truth(run, t, replay), { cars } = run.report || {}, n = run.D.length, gone = i => t >= (i < n - 1 ? run.D[i] : run.A[i]);
+  const { color } = line(run.sys, run.pat.route), d = doing(run, t), { lead, rest } = truth(run, t, replay), { cars } = run.report || {}, { on, noentry, noexit } = run.pat, last = run.D.length - 1, off = run.cancelled;
+  const gone = i => !off && t >= (i < last || on ? run.D[i] : run.A[i]), only = i => noentry?.includes(i) ? 'only to get off' : noexit?.includes(i) ? 'only to get on' : '', at = i => bare(i ? run.A[i] : run.D[0]);
   return {
     style: band(color), name: title(run), sub: [subtitle(run), cars && `${cars} cars`, run.pat.from && `from ${run.pat.from}`].filter(Boolean).join(', '),
     top: html`<div class="next"><div><small>${d.what}</small><div class="sign">${d.name}</div></div>${bignum(d, t)}</div>
       <p class="truth">${glyph(color, run.live)}<span><b>${lead}</b> ${rest}</span></p>`,
-    main: html`<ol class="stops" data-roving>${run.pat.stops.map((s, i) => html`<li class="${gone(i) ? 'gone' : i === d.k ? 'soon' : ''}"><button data-do="station" data-sys="${run.sys.key}" data-i="${s}" data-id="s${i}" tabindex="${i === d.k ? 0 : -1}">${named(run, i)}<time>${bare(i ? run.A[i] : run.D[0])}</time></button></li>`)}
-      ${run.pat.on && html`<li class="on">Goes on to ${run.pat.on}</li>`}<span class="here">${glyph(color, run.live)}</span></ol>`,
+    main: html`<ol class="stops" data-roving>${run.pat.stops.map((s, i) => html`<li class="${gone(i) ? 'gone' : i === d.k && !off ? 'soon' : ''}"><button data-do="station" data-sys="${run.sys.key}" data-i="${s}" data-id="s${i}" tabindex="${i === d.k ? 0 : -1}"><span>${named(run, i)}${only(i) && html` <small>${only(i)}</small>`}</span><time>${off ? html`<s>${at(i)}</s>` : at(i)}</time></button></li>`)}
+      ${on && html`<li class="on">Goes on to ${on}</li>`}<span class="here"${off ? html` hidden` : ''}>${glyph(color, run.live)}</span></ol>`,
     foot: out && html`<button class="first" data-do="ride">Ride along</button><button data-do="zoom">Zoom to</button>`,
     extra: 0,
   };

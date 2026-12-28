@@ -1,10 +1,10 @@
 // The card of one place: every railroad that calls there and what leaves next.
 import { html, list } from './dom.js';
-import { band, until, bare, lateness, ended } from './words.js';
+import { band, until, bare, lateness, lent } from './words.js';
 import { departures } from '../lib/engine.js';
 import { line } from '../lib/look.js';
 import { at } from '../lib/geo.js';
-import { serviceDay, dayOf, back, clock } from '../lib/time.js';
+import { serviceDay, dayOf, back, clock, hour } from '../lib/time.js';
 
 /** The lines that call at a station, in a few words: 'BART Red and Yellow lines', 'Muni J and N'. */
 export function calls(sys, i) {
@@ -30,7 +30,7 @@ export function board(sys, i, t) {
   for (const d of leaving(sys, i, t)) {
     const { run, k } = d, l = line(sys, run.pat.route), key = `${l.id}/${l.name}/${end(run)}`; let row = rows.get(key);
     if (!row) {
-      const p = at(run.track, run.pat.d[k]).p, q = at(run.track, run.pat.d[k] + 400).p, stand = sys.key === 'bart' && /-(\d)$/.exec(run.pat.ids[k]);
+      const m = Math.min(run.pat.d[k], run.track.len - 400), p = at(run.track, m).p, q = at(run.track, m + 400).p, stand = sys.key === 'bart' && /-(\d)$/.exec(run.pat.ids[k]);
       rows.set(key, row = { key, line: l, to: end(run), platform: stand && stand[1], way: [(q[0] - p[0]) * .79, q[1] - p[1]], after: run.pat.stops.slice(k + 1), trains: [] });
     }
     if (row.trains.length < 3) row.trains.push(d);
@@ -54,22 +54,30 @@ function toward(sys, rows) {
   return list(names);
 }
 
-function row(sys, r, t, i) {
-  const [first, ...rest] = r.trains, { run, dep } = first, { big, small } = until(dep, t), mins = small === 'min' || big === 'now', later = serviceDay(dep).ymd !== serviceDay(t).ymd && dep - t > 10800;
-  const word = run.live ? html`<b class="live">live</b>${lateness(run, t) === 'On time' ? '' : `, ${lateness(run, t)}`}` : sys.live ? 'timetable' : '';
+function row(sys, r, t, i, replay) {
+  const [first, ...more] = r.trains, { run, dep } = first, { big, small } = until(dep, t), mins = small === 'min' || big === 'now', later = serviceDay(dep).ymd !== serviceDay(t).ymd && dep - t > 10800;
+  const rest = more.filter(d => d.run.ymd <= run.ymd || d.dep - dep < 10800), h = hour(dep); // the first ones of the morning do not follow the last one of the night
+  const late = run.live && lateness(run, t) !== 'On time' && lateness(run, t), word = run.live ? replay ? late : html`<b class="live">live</b>${late && `, ${late}`}` : sys.live && !replay ? 'timetable' : '';
   const then = rest.map(d => mins && d.dep - t < 3570 ? String(Math.round((d.dep - t) / 60)) : bare(d.dep)), unit = mins && rest.length && rest[rest.length - 1].dep - t < 3570;
   return html`<li style="${band(r.line.color)}"><button data-do="run" data-key="${run.key}" data-id="${i}${r.key}"><i></i><span><b class="to">${r.to}</b><small>${[r.line.name, r.platform && `platform ${r.platform}`].filter(Boolean).join(', ')}${word && ', '}${word}</small></span>
-    <span class="num">${big}${small && html` <small>${small}</small>`}<small class="then">${later ? 'tomorrow' : rest.length ? `then ${then.join(', ')}${unit ? ' min' : ''}` : 'last one'}</small></span></button></li>`;
+    <span class="num">${big}${small && html` <small>${small}</small>`}<small class="then">${later ? 'tomorrow' : rest.length ? `then ${then.join(', ')}${unit ? ' min' : ''}` : `last one ${h < 4 || h >= 17 ? 'tonight' : 'today'}`}</small></span></button></li>`;
 }
 
-/** place: { sys, i, others: [{ sys, i }] }; alerts: the notices about it. */
-export function stationCard({ sys, i, others }, { t, alerts }) {
+/** How the board of a railroad knows, when its rows do not say so themselves: '' while they do. */
+function basis(sys, i, t, replay) {
+  const { ymd } = serviceDay(t), own = new Set(sys.patterns.filter(p => p.stops.includes(i)).map(p => sys.routes[p.route][4])), odd = [...own].map(n => [n, lent(sys, n, ymd)]).filter(x => x[1]);
+  if (sys.live) return replay ? 'timetable and latest reports' : ''; if (!odd.length) return 'by the timetable';
+  return odd.length < own.size ? `${sys.look.parts[odd[0][0]]}: ${odd[0][1].short}` : odd[0][1].short;
+}
+
+/** place: { sys, i, others: [{ sys, i }] }; alerts: the notices about it; replay: the map shows another time than now. */
+export function stationCard({ sys, i, others }, { t, alerts, replay }) {
   const all = [{ sys, i }, ...others], parts = all.map(p => ({ ...p, groups: board(p.sys, p.i, t) }));
   return {
     style: '--c:var(--sign-band);--on:var(--sign-ink)', name: sys.stations[i][0], sub: [...new Set(all.map(p => calls(p.sys, p.i)))].filter(Boolean).join('; '),
-    top: alerts.length > 0 && html`<ul class="warn">${alerts.map(a => html`<li><b>${a.kind === 'elevator' ? 'Elevator' : 'Notice'}</b><span>${a.kind === 'elevator' ? a.text || a.title : a.title}</span></li>`)}</ul>`,
-    main: parts.map((p, n) => html`${(parts.length > 1 || !p.sys.live) && html`<h3 class="who">${p.sys.key === 'amtrak' ? 'Amtrak, Capitol Corridor' : p.sys.look.name}<small>${p.sys.live ? '' : ended(p.sys, t) ? `timetable that ended ${ended(p.sys, t)}` : 'by the timetable'}</small></h3>`}
-      ${p.groups.length ? p.groups.map(g => html`${g.toward && html`<h4 class="side">Toward ${g.toward}</h4>`}<ul class="board">${g.rows.map(r => row(p.sys, r, t, n))}</ul>`) : html`<p class="side">Nothing leaves here in the next day.</p>`}`),
+    top: alerts.length > 0 && html`<ul class="warn">${alerts.map(a => html`<li><b>${a.kind === 'elevator' ? 'Elevator' : 'Notice'}${replay && ', right now'}</b><span>${a.kind === 'elevator' ? a.text || a.title : a.title}</span></li>`)}</ul>`,
+    main: parts.map((p, n) => html`${(parts.length > 1 || basis(p.sys, p.i, t, replay)) && html`<h3 class="who">${p.sys.key === 'amtrak' ? 'Amtrak, Capitol Corridor' : p.sys.look.name}<small>${basis(p.sys, p.i, t, replay)}</small></h3>`}
+      ${p.groups.length ? p.groups.map(g => html`${g.toward && html`<h4 class="side">Toward ${g.toward}</h4>`}<ul class="board">${g.rows.map(r => row(p.sys, r, t, n, replay))}</ul>`) : html`<p class="side">Nothing leaves here in the next day.</p>`}`),
     foot: html`<button class="first" data-do="from" data-sys="${sys.key}" data-i="${i}">Trip from here</button><button data-do="to" data-sys="${sys.key}" data-i="${i}">Trip to here</button>`,
     extra: 240,
   };

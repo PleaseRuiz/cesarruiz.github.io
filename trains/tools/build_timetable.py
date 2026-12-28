@@ -17,6 +17,7 @@ What a file holds:
   shapes    [[lon, lat], ...]                              tracks
   patterns  {route, shape, to, stops, ids, d, from?, on?}  stations called at, the railroad's own stop ids, metres along the track;
                                                            from / on: where the train came from / goes on to beyond the map
+            {noentry?, noexit?}                            which of its stops let nobody get on / nobody get off (1st stop is 0)
   profiles  [arrive, depart, arrive, depart, ...]          seconds after the first arrival
   services  {id: {days: 'MTWTFSS' as 1s and 0s, start, end, add: [dates], cut: [dates]}}
   trips     [trip id, train number, pattern, profile, first arrival (seconds after midnight), service id]
@@ -239,10 +240,11 @@ def read(key, files):
         rd = csv.reader(io.TextIOWrapper(z.open('stop_times.txt'), 'utf-8-sig'), skipinitialspace=True)
         head = [h.strip() for h in next(rd)]
         ti, ai, di, si, qi = (head.index(h) for h in ('trip_id', 'arrival_time', 'departure_time', 'stop_id', 'stop_sequence'))
+        closed = [(n + 1, head.index(h)) for n, h in enumerate(('pickup_type', 'drop_off_type')) if h in head]  # 1: nobody gets on, 2: nobody gets off
         for r in rd:
             t = mine.get(r[ti]) if r else None
             if t and (r[ai].strip() or r[di].strip()):
-                t['times'].append((int(r[qi]), (n, r[si]), secs(r[ai].strip() or r[di]) + zone, secs(r[di].strip() or r[ai]) + zone))
+                t['times'].append((int(r[qi]), (n, r[si]), secs(r[ai].strip() or r[di]) + zone, secs(r[di].strip() or r[ai]) + zone, sum(b for b, k in closed if r[k:k + 1] == ['1'])))
         trips += mine.values()
         want = {t['shape'] for t in mine.values()}
         for r in table(z, 'shapes.txt'):
@@ -316,7 +318,7 @@ def system(key, files):
             if x[1] in hidden:
                 continue
             if tt and station(tt[-1][1]) == station(x[1]):
-                tt[-1] = tt[-1][:3] + (x[3],)  # listed twice while the train reverses: one stop
+                tt[-1] = tt[-1][:3] + (x[3], tt[-1][4] & x[4])  # listed twice while the train reverses: one stop
             else:
                 tt.append(x)
         if len(tt) < 2:
@@ -378,7 +380,9 @@ def system(key, files):
         to = t['last']
         if t['first'] == t['last']:  # a round trip: name the places it visits
             to = ' and '.join(dict.fromkeys(called(i) for i in ids[1:-1])) or to
-        pk = (t['route'], sk, ids, to)
+        noentry = tuple(k for k, x in enumerate(tt) if x[4] & 1 and (cutend or k < len(tt) - 1))  # some trains only let people off at the end of a long way, or only on at its start
+        noexit = tuple(k for k, x in enumerate(tt) if x[4] & 2 and (cutstart or k))
+        pk = (t['route'], sk, ids, to, noentry, noexit)
         if pk not in pi:
             line = out['shapes'][si[sk]]
             d, w = place([pos(i) for i in ids], line)
@@ -392,9 +396,13 @@ def system(key, files):
                 p['from'] = t['first']
             if cutend:
                 p['on'] = t['last']
+            if noentry:
+                p['noentry'] = noentry
+            if noexit:
+                p['noexit'] = noexit
             out['patterns'].append(p)
         base = tt[0][2]
-        prof = tuple(v - base for x in tt for v in x[2:])
+        prof = tuple(v - base for x in tt for v in x[2:4])
         if prof not in fi:
             fi[prof] = len(out['profiles'])
             out['profiles'].append(prof)

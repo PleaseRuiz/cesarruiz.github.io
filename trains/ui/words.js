@@ -1,6 +1,6 @@
 // How the page puts things: minutes, lateness, where a position comes from, and the colors of a line's band.
 import { html } from './dom.js';
-import { lateAt, stale } from '../lib/engine.js';
+import { lateAt, borrowed } from '../lib/engine.js';
 import { clock, date, dayOf } from '../lib/time.js';
 
 const INK = '#14282f', part = (hex, i) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
@@ -30,17 +30,22 @@ export const ago = secs => secs < 10 ? 'just now' : secs < 90 ? `${Math.round(se
 /** 'On time', '3 min late'. Under a minute and a half counts as on time. */
 export const lateness = (run, t) => { const l = lateAt(run, t), m = Math.round(Math.abs(l) / 60); return Math.abs(l) < 90 ? 'On time' : `${m} min ${l > 0 ? 'late' : 'early'}`; };
 
-/** The end of a timetable that has run out, as a date. */
-export const ended = (sys, t) => stale(sys, t) && date(dayOf(sys.until.reduce((a, b) => a < b ? a : b)).zero + 43200);
+/** '20270109' as Sat, Jan 9. */
+export const dated = ymd => date(dayOf(ymd).zero + 43200);
+/** Outside the days a timetable covers, the trains shown are another week's. How to say so, in short and at length, or null. part: which of a railroad's timetables. */
+export function lent(sys, part, ymd) {
+  const { after, before } = borrowed(sys, part, ymd) || {}, day = (after || before) && dated(after || before);
+  return after ? { short: `timetable that ended ${day}`, long: `It ended on ${day}, so this repeats its last week.` } : before ? { short: `timetable that starts ${day}`, long: `It starts only on ${day}, so this borrows its first week.` } : null;
+}
 
 const CALLED = { bart: 'BART', caltrain: 'Caltrain', smart: 'SMART', amtrak: 'this railroad', muni: 'Muni', vta: 'VTA', ferry: 'the ferries' };
-/** One honest line about a train's position: { lead, rest }. */
+/** One honest line about a train's position: { lead, rest }. t is the real time, unless this is a replay. */
 export function truth(run, t, replay) {
-  const { sys } = run, end = ended(sys, t);
-  if (run.cancelled) return { lead: 'Canceled.', rest: 'The railroad has taken this train off.' };
-  if (!run.live) return { lead: 'From the timetable.', rest: end ? `It ended on ${end}, so this repeats its last week.` : replay ? '' : sys.live ? 'No live report for this train.' : `No live reports for ${CALLED[sys.key]}.` };
+  const { sys } = run, other = lent(sys, sys.routes[run.pat.route][4], run.ymd);
+  if (run.cancelled) return { lead: 'Not running.', rest: 'The railroad has taken this train off.' };
+  if (!run.live) return { lead: 'From the timetable.', rest: other ? other.long : replay ? '' : sys.live ? 'No live report for this train.' : `No live reports for ${CALLED[sys.key]}.` };
   const { source, time } = sys.live || {}, heard = run.report?.time || time || 0;
-  const rest = replay ? 'By the latest live report.' : source === 'BART' ? "Live from BART's departure board." : source === 'Amtraker' ? `Live from Amtraker, heard ${ago(Math.max(0, Date.now() / 1000 - heard))}.` : 'Live through 511.org.';
+  const rest = replay ? 'By the latest live report.' : source === 'BART' ? "Live from BART's departure board." : source === 'BART trips' ? "Live from BART's trip feed." : source === 'Amtraker' ? `Live from Amtraker, heard ${ago(Math.max(0, t - heard))}.` : 'Live through 511.org.';
   return { lead: lateness(run, t) + '.', rest };
 }
 

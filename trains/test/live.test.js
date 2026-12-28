@@ -8,6 +8,7 @@ import { line } from '../lib/look.js';
 import { at as along, shift, nearest, RAD } from '../lib/geo.js';
 import { serviceDay, dayOf } from '../lib/time.js';
 import { bartBoard, parse, tripFeed, amtraker, vehicles, liveFeeds } from '../lib/live.js';
+import { stamped } from '../lib/clock.js';
 import { bartAlerts, clean, serviceAlerts, stationsIn } from '../lib/alerts.js';
 import relay, { Gate, sift } from '../relay/worker.js';
 
@@ -125,9 +126,9 @@ test('511, made up: vehicles without a trip id go to the right run or to none, o
 // --- the page's side of asking
 function page(keys, get, extra = {}) {
   mock.timers.enable({ apis: ['setInterval'] }); const systems = keys.map(load), told = [], asked = []; let t = extra.t || moment('20261222', 17), hide = false;
-  const feeds = liveFeeds({ systems, now: () => t, changed: s => told.push(s.key), relay: extra.relay || '', hidden: () => hide, get: async url => { asked.push([t, url]); return get(url, t); } });
+  const feeds = liveFeeds({ systems, now: () => t, told: extra.told, changed: s => told.push(s.key), relay: extra.relay || '', hidden: () => hide, get: async url => { asked.push([t, url]); return get(url, t); } });
   for (const k of keys) feeds.want(k, true); feeds.start();
-  return { feeds, systems, told, asked, hide: v => { hide = v; }, async pass(s) { for (let i = 0; i < s; i++) { t++; mock.timers.tick(1000); await rest(); } }, end() { feeds.stop(); mock.timers.reset(); }, now: () => t };
+  return { feeds, systems, told, asked, hide: v => { hide = v; }, async pass(s) { for (let i = 0; i < s; i++) { t++; mock.timers.tick(1000); await rest(); } }, end() { feeds.stop(); mock.timers.reset(); }, now: () => t, shift: s => { t += s; } };
 }
 const ok = body => ({ ok: true, status: 200, json: async () => body, arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) });
 
@@ -224,4 +225,21 @@ test('alerts: fetched quietly, ordered by weight, silent when blocked', async ()
   const a = serviceAlerts({ systems, now: () => t, hidden: () => false, changed: () => told++, get: async url => { if (block) throw TypeError('blocked'); return ok(url.includes('elev') ? f.elev : f.bsa); } });
   a.start(); await rest(); await rest(); const kinds = a.list().map(x => x.kind); assert.deepEqual(kinds, ['delay', 'elevator', 'elevator', 'elevator']); assert.ok(told >= 1);
   block = true; const n = told; for (let i = 0; i < 1000; i++) { t += 5; mock.timers.tick(5000); await rest(); } assert.equal(a.list().length, 0, 'forgotten after an hour'); assert.equal(told, n + 1); a.stop(); mock.timers.reset();
+});
+
+test('a clock that is ten minutes wrong is put right by what BART says, and every feed is asked again at once', async () => {
+  const { polls } = json('fixtures/bart_board.json'), t0 = polls[0].at;
+  for (const wrong of [-600, 600]) {
+    let heard = null; const p = page(['bart'], (url, t) => ok({ root: { ...polls[0].root, ...stamp(t - (heard ? 0 : wrong)) } }), { t: t0 + wrong, told: async at => { if (Math.abs(at - p.now()) > 90) { heard = at; await rest(); p.shift(at - p.now()); } } });
+    await p.pass(4); assert.ok(Math.abs(heard - t0) < 3); assert.equal(p.feeds.status('bart').state, 'live', `${wrong} s`);
+    const n = p.asked.length; await p.pass(62); assert.ok(p.asked.length >= n + 1 && p.asked.length <= n + 3, `${wrong} s: ${p.asked.length - n} more requests in a minute`); p.end();
+  }
+  assert.deepEqual(stamped(new Headers({ date: 'Mon, 28 Dec 2026 20:00:00 GMT', age: '90' })), [1798488000, 1798488090]); assert.equal(stamped(new Headers()), null);
+});
+
+test('one train that has gone silent goes back to its timetable while the others stay live', async () => {
+  const { at: t, trains } = json('fixtures/amtraker.json'), body = clone(trains); body['549'][0].lastValTS = new Date((t - 780) * 1000).toISOString(); for (const no of ['548', '550']) body[no][0].lastValTS = new Date((t - 30) * 1000).toISOString();
+  let up = true; const p = page(['amtrak'], () => { if (!up) throw TypeError('down'); return ok(body); }, { t }), live = no => runsOn(p.systems[0], p.now()).some(r => r.trip[1] === no && r.live);
+  await p.pass(2); assert.ok(live('549') && live('548')); assert.ok(Math.abs(runsOn(p.systems[0], t).find(r => r.trip[1] === '549' && r.live).report.time - (t - 780)) < 2, 'each report keeps its own time');
+  up = false; await p.pass(200); assert.ok(!live('549') && live('548') && live('550')); assert.equal(p.feeds.status('amtrak').state, 'live'); await p.pass(900); assert.ok(!live('548')); p.end();
 });

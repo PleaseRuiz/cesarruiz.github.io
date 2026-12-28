@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SYSTEMS, line, title, subtitle, vehicle } from '../lib/look.js';
-import { system, runsOn, out, where, stale } from '../lib/engine.js';
+import { system, runsOn, out, where, borrowed } from '../lib/engine.js';
 import { back, dayOf } from '../lib/time.js';
 import { bundles } from '../lib/bundles.js';
 import { through } from '../lib/day.js';
@@ -14,7 +14,7 @@ for (const look of SYSTEMS.filter(s => !process.env.TRAINS || s.key === process.
   const sys = system(look, JSON.parse(readFileSync(new URL(`../data/${look.key}.json`, import.meta.url)))), end = sys.until.reduce((a, b) => a < b ? a : b), noon = dayOf(back(end, 1)).zero + 43200;
   const busy = Array.from({ length: 7 }, (_, i) => noon - i * 86400).map(t => [out(runsOn(sys, t), t), t]).sort((a, b) => b[0].length - a[0].length)[0], [runs, t] = busy;
   assert.ok(runs.length, 'nothing runs at noon in its last week');
-  assert.ok(!stale(sys, t) && stale(sys, t + 500 * 86400));
+  for (const part of sys.until.keys()) assert.ok(!borrowed(sys, part, runs[0].ymd) && borrowed(sys, part, back(sys.until[part], -1)).after && borrowed(sys, part, '20200101').before);
   const fastest = { bart: 37, caltrain: 50, smart: 38, amtrak: 42, muni: 25, vta: 28, ferry: 22 }[look.key]; // metres a second, with a minute to spare between stops
   for (const r of runsOn(sys, t).filter((_, i) => i % 5 === 0)) { // forward, in order, at a believable speed
     const n = r.A.length; let was = -1, off = 0;

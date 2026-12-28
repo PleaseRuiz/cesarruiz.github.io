@@ -1,7 +1,7 @@
 // The page: loads the timetables, makes the map, and joins the panels, the trains, the live reports and the clock together.
 import { system, runsOn, out } from './lib/engine.js';
 import { SYSTEMS } from './lib/look.js';
-import { mapClock } from './lib/clock.js';
+import { mapClock, stamped } from './lib/clock.js';
 import { clock as say12, date, serviceDay, dayOf } from './lib/time.js';
 import { darkness } from './lib/sun.js';
 import { at as along } from './lib/geo.js';
@@ -33,7 +33,7 @@ const save = () => { try { localStorage.setItem('trains', JSON.stringify({ off: 
 
 const clock = mapClock(), systems = new Map(), off = new Set(saved.off || []), quiet = () => {};
 const loaded = () => SYSTEMS.map(s => systems.get(s.key)).filter(Boolean), shown = () => loaded().filter(s => !off.has(s.key)), keysOn = () => new Set(SYSTEMS.map(s => s.key).filter(k => !off.has(k)));
-let look = saved.look || 'sun', runs = [], counts = new Map(), cards = [], due = 0, slow = false;
+let look = saved.look || 'sun', runs = [], counts = new Map(), told = new Set(), cards = [], due = 0, slow = false;
 
 // Until the map is there, and if it never comes, the rest of the page talks to these.
 let scene = { map: null, draw: quiet, show: quiet, mood: quiet, mark: quiet, see: quiet, home: quiet, hit: () => null }, trains = { set: quiet, frame: quiet, spot: () => null, hit: () => null, mood: quiet, quality: quiet }, sights = { mood: quiet, quality: quiet }, ride = { run: null, frame: quiet, stop: quiet };
@@ -43,8 +43,8 @@ const bundle = { get lines() { return sides.lines; }, side: (run, d) => sides.si
 // --- trains out now ------------------------------------------------------------------------------------------------------------
 /** Works out again which trains are out at time t. */
 function muster(t) {
-  due = t + 15; const by = new Map(loaded().map(s => [s.key, out(runsOn(s, t), t)])); runs = shown().flatMap(s => by.get(s.key)); counts = new Map([...by].map(([k, l]) => [k, l.length]));
-  trains.set(runs); const c = cards[cards.length - 1]; if (c?.kind === 'train') c.run = runs.find(r => r.key === c.run.key) || c.run;
+  due = t + 15; const by = new Map(loaded().map(s => [s.key, out(runsOn(s, t), t)])); runs = shown().flatMap(s => by.get(s.key)); counts = new Map([...by].map(([k, l]) => [k, l.length])); told = new Set([...by].filter(([, l]) => l.some(r => r.live)).map(([k]) => k));
+  trains.set(runs); const c = cards[cards.length - 1]; if (c?.kind === 'train') c.run = runBy(c.run.key) || c.run;
 }
 /** The run with this key: 'bart/1234567/20261224'. */
 const runBy = key => runsOn(systems.get(key.split('/')[0]), dayOf(key.slice(key.lastIndexOf('/') + 1)).zero + 43200).find(r => r.key === key);
@@ -55,7 +55,7 @@ function furnish() { row = legend($('lines'), touch.matches || !roomy.matches ? 
 function plate() {
   const t = clock.now(), n = runs.length, when = clock.live ? 'now' : `at ${say12(t)}${serviceDay(t).ymd === serviceDay(clock.real()).ymd ? '' : ', ' + date(t)}`;
   say($('out'), !counts.size ? 'Loading the timetables' : !roomy.matches && !body.classList.contains('open') ? `${n} out ${when.replace(/,.*/, '')}` : clock.live ? `${n} trains, trams and ferries out now` : `${n} out ${when}`);
-  for (const { key } of SYSTEMS) row(key, !off.has(key), counts.has(key) ? counts.get(key) : '', !counts.has(key) ? lost.has(key) ? 'not loaded' : 'loading' : clock.live && feeds.status(key).state === 'live' ? 'live' : 'timetable');
+  for (const { key } of SYSTEMS) row(key, !off.has(key), counts.has(key) ? counts.get(key) : '', !counts.has(key) ? lost.has(key) ? 'not loaded' : 'loading' : clock.live && feeds.status(key).state === 'live' ? 'live' : !clock.live && told.has(key) ? 'reported' : 'timetable');
   const list = notices.list(); for (const b of document.querySelectorAll('.notice')) { b.hidden = !list.length; say(b, list.length === 1 ? '1 notice' : `${list.length} notices`); }
   $('amtraker').hidden = off.has('amtrak'); say($('dock-time'), say12(t)); say($('dock-live'), clock.live ? 'Live' : clock.speed === 1 ? '' : clock.speed ? `${clock.speed}×` : 'Paused');
 }
@@ -81,7 +81,7 @@ const trip = tripPlanner({
 function draw(how = {}) {
   const c = cards[cards.length - 1]; if (!c) return; const t = clock.now(), replay = !clock.live;
   const parts = c.kind === 'train' ? trainCard(c.run, { t, replay, out: runs.includes(c.run) || (off.has(c.run.sys.key) && out([c.run], t).length > 0) }) : c.kind === 'trip' ? trip.card() : c.kind === 'notices' ? noticesCard(notices.list(), systems.get('bart'))
-    : stationCard(c, { t, alerts: c.sys.key === 'bart' ? notices.list().filter(a => a.stations.includes(c.sys.stations[c.i][3])) : [] });
+    : stationCard(c, { t, replay, alerts: c.sys.key === 'bart' ? notices.list().filter(a => a.stations.includes(c.sys.stations[c.i][3])) : [] });
   const wire = card.draw(parts, { ...how, behind: cards.length > 1 ? nameOf(cards[cards.length - 2]) : null });
   if (c.kind === 'trip' && wire) trip.wire(card.top);
   if (c.kind === 'train') { const y = moveAlong(card.main.querySelector('.stops'), c.run, t); if (how.fresh) card.main.scrollTop = Math.max(0, y - 90); }
@@ -198,22 +198,33 @@ function follow() { const l = wanted && linked(wanted); if (!l) return; wanted =
 addEventListener('hashchange', () => { wanted = location.hash; follow(); });
 
 // --- day and night -------------------------------------------------------------------------------------------------------------
-function light(t) {
-  const m = look === 'day' ? 0 : look === 'night' ? 1 : darkness(t), night = m < .5 ? 'day' : 'night'; scene.mood(m); trains.mood(m); sights.mood(m);
+let dark = null, aim = 0, dimmed = 0; // 0 by day, 1 at night: as painted, and as it should be
+function light(t) { aim = look === 'day' ? 0 : look === 'night' ? 1 : darkness(t); if (dark === null || still || Math.abs(aim - dark) < .03) paint(aim); }
+/** The sun is slow. When somebody turns the light, or goes to another hour, that takes a moment too. */
+function dim(ms) { const by = aim - dark, x = (ms - dimmed) / 900; if (!by) dimmed = ms; else if (x > .07) { dimmed = ms; paint(Math.abs(by) <= x ? aim : dark + Math.sign(by) * Math.min(x, .34)); } }
+function paint(m) {
+  dark = m; const night = m < .5 ? 'day' : 'night'; scene.mood(m); trains.mood(m); sights.mood(m);
   if (root.dataset.look !== night) { root.dataset.look = night; document.querySelector('meta[name=theme-color]').content = night === 'day' ? '#4698b5' : '#081420'; }
 }
 
 // --- live reports --------------------------------------------------------------------------------------------------------------
-const feeds = liveFeeds({ systems, now: clock.real, changed() { due = 0; plate(); draw({ gently: true }); } });
+const feeds = liveFeeds({ systems, now: clock.real, told: check, changed() { due = 0; plate(); draw({ gently: true }); } });
 const notices = serviceAlerts({ systems, now: clock.real, changed() { plate(); draw({ gently: true }); } });
+/** BART's board carries its own time. Where this device's clock is minutes off, and the server this page came from agrees with BART, the map goes by theirs. */
+let checked = -1e9;
+async function check(t) {
+  if (Math.abs(t + 15 - clock.real()) < 90 || performance.now() - checked < 600000) return; checked = performance.now(); // the board itself runs up to half a minute behind
+  const r = await fetch(`./?${Math.random()}`, { method: 'HEAD', cache: 'no-store' }).catch(() => null), s = r && stamped(r.headers); if (!s || t < s[0] - 90 || t > s[1] + 90) return;
+  const by = (s[1] - s[0] < 2 ? s[0] : t + 15) - clock.real(); clock.mend(by); due = 0; word(`This device's clock is ${Math.round(Math.abs(by) / 60)} minutes ${by > 0 ? 'slow' : 'fast'}. The map goes by the right time.`, 15);
+}
 const strip = dayStrip({ root: $('day'), clock, moved() { due = 0; tick(); } });
 
 // --- the loop --------------------------------------------------------------------------------------------------------------------
-let ticked = 0, hourly = 0;
+let ticked = 0, looked = 0;
 /** The furniture's turn: once a second, more often while the day runs fast. */
-function tick() { const t = clock.now(); strip.tick(t); light(t); plate(); if (ride.run) { if (fill($('bar'), rideBar(ride.run, t), true)) root.style.setProperty('--bar', $('bar').offsetHeight + 'px'); } else draw({ gently: true }); if (clock.live && performance.now() - hourly > 30000) { hourly = performance.now(); if (cards[cards.length - 1]?.kind === 'trip') trip.look(); } }
+function tick() { const t = clock.now(); strip.tick(t); light(t); plate(); if (ride.run) { if (fill($('bar'), rideBar(ride.run, t), true)) root.style.setProperty('--bar', $('bar').offsetHeight + 'px'); } else draw({ gently: true }); if (cards[cards.length - 1]?.kind === 'trip' && performance.now() - looked > (clock.live ? 30000 : 900)) { looked = performance.now(); trip.look(); } }
 function frame(ms) {
-  requestAnimationFrame(frame); const t = clock.now(); if (t > due || t < due - 16) muster(t);
+  requestAnimationFrame(frame); const t = clock.now(); if (t > due || t < due - 16) muster(t); dim(ms);
   trains.frame(t, { picked: cards[cards.length - 1]?.kind === 'train' ? cards[cards.length - 1].run : null, ridden: ride.run });
   if (ride.run) { widen(); ride.frame(performance.now() / 1000); }
   if (ms - ticked > (clock.speed > 1 ? 120 : 1000) || ms < ticked) { ticked = ms; tick(); }
@@ -235,7 +246,7 @@ async function stage() {
   const put = () => { for (const [layer, slot] of [[sights.layer, scene.slots.landmarks], [trains.layer, scene.slots.trains]]) if (!map.getLayer(layer.id)) map.addLayer(layer, slot); };
   put(); map.on('webglcontextrestored', () => map.once('style.load', put));
   ride = rider({ map, spot: run => trains.spot(run), height, still, dragged: alight, done: alight });
-  home(0); if (off.size) scene.show(keysOn()); scene.draw(bundle, loaded()); light(clock.now()); due = 0;
+  home(0); if (off.size) scene.show(keysOn()); scene.draw(bundle, loaded()); paint(dark); due = 0;
   map.on('click', e => {
     const run = trains.hit(e.point, touch.matches ? 18 : 10), s = !run && scene.hit(e.point), far = !run && !s && trains.hit(e.point, 26); find.close(); if (ride.run) return; fold();
     if (run || far) open({ kind: 'train', run: run || far }, { alone: true }); else if (s) open({ kind: 'station', ...s }, { alone: true }); else if (cards.length && cards[cards.length - 1].kind !== 'trip') shut();

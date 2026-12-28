@@ -1,13 +1,13 @@
 // Names, colours and vehicles: how each railroad looks and what a passenger would call it.
-/** The systems on the map, in the order the panel lists them. core: loaded first; the rest follow once the map is up. */
+/** The systems on the map, in the order the panel lists them. core: loaded first; the rest follow once the map is up. parts: whose timetables, where there are two. */
 export const SYSTEMS = [
   { key: 'bart', name: 'BART', color: '#0a7cb8', core: true },
   { key: 'caltrain', name: 'Caltrain', color: '#7a3b9a', core: true },
   { key: 'smart', name: 'SMART', color: '#3f7a2c', core: true },
-  { key: 'amtrak', name: 'Capitol Corridor & Amtrak', color: '#23457f', core: true },
+  { key: 'amtrak', name: 'Capitol Corridor & Amtrak', color: '#23457f', core: true, parts: ['Capitol Corridor and Amtrak', 'Gold Runner'] },
   { key: 'muni', name: 'Muni Metro & cable cars', color: '#b5382f' },
   { key: 'vta', name: 'VTA light rail', color: '#4a6a78' },
-  { key: 'ferry', name: 'Ferries', color: '#1d6f73' },
+  { key: 'ferry', name: 'Ferries', color: '#1d6f73', parts: ['Golden Gate Ferry', 'San Francisco Bay Ferry'] },
 ];
 
 // BART's own line colours, a little deeper so they hold up on a map, and one colour each for the others.

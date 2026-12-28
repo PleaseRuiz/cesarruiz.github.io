@@ -58,7 +58,7 @@ function doors(net, place, ending) {
 export const spot = place => place.sys ? [place.sys.stations[place.i][1], place.sys.stations[place.i][2]] : place.at;
 const named = place => place.sys ? place.sys.stations[place.i][0] : place.name || 'Your spot';
 
-/** Every hop between two times, sorted by departure. */
+/** Every hop between two times, sorted by departure. no: 1 where nobody may get on, 2 where nobody may get off. */
 function hops(net, t0, t1) {
   const runs = new Set(); let n = 0;
   for (const sys of net.list) for (let t = t0; ; t = Math.min(t + 86400, t1)) {
@@ -66,10 +66,10 @@ function hops(net, t0, t1) {
     if (t >= t1) break;
   }
   const list = [...runs]; for (const r of list) n += r.A.length - 1;
-  const h = { runs: list, t0, run: new Int32Array(n), k: new Int16Array(n), u: new Int32Array(n), v: new Int32Array(n), dep: new Float64Array(n), arr: new Float64Array(n), n: 0, order: null }; let c = 0;
+  const h = { runs: list, t0, run: new Int32Array(n), k: new Int16Array(n), u: new Int32Array(n), v: new Int32Array(n), dep: new Float64Array(n), arr: new Float64Array(n), no: new Uint8Array(n), n: 0, order: null }; let c = 0;
   list.forEach((r, i) => {
-    const at = net.along.get(r.pat);
-    for (let k = 0; k < at.length - 1; k++) if (r.D[k] >= t0 && r.A[k + 1] <= t1) { h.run[c] = i; h.k[c] = k; h.u[c] = at[k]; h.v[c] = at[k + 1]; h.dep[c] = r.D[k] - t0; h.arr[c] = r.A[k + 1] - t0; c++; }
+    const at = net.along.get(r.pat), { noentry, noexit } = r.pat;
+    for (let k = 0; k < at.length - 1; k++) if (r.D[k] >= t0 && r.A[k + 1] <= t1) { h.no[c] = (noentry?.includes(k) ? 1 : 0) + (noexit?.includes(k + 1) ? 2 : 0); h.run[c] = i; h.k[c] = k; h.u[c] = at[k]; h.v[c] = at[k + 1]; h.dep[c] = r.D[k] - t0; h.arr[c] = r.A[k + 1] - t0; c++; }
   });
   const keys = new Float64Array(c); for (let i = 0; i < c; i++) keys[i] = Math.floor(h.dep[i] * 8) * 524288 + i;
   keys.sort(); h.order = Int32Array.from(keys, x => x % 524288); h.n = c; return h;
@@ -81,8 +81,8 @@ function soonest(net, h, from, to) {
   for (const [i, s] of from) ready[i] = s;
   for (const c of h.order) {
     if (h.dep[c] > best + 14400) break;
-    if (!on[h.run[c]]) { if (ready[h.u[c]] > h.dep[c]) continue; on[h.run[c]] = 1; }
-    used[c] = 1; const v = h.v[c], arr = h.arr[c];
+    if (!on[h.run[c]]) { if (h.no[c] & 1 || ready[h.u[c]] > h.dep[c]) continue; on[h.run[c]] = 1; }
+    used[c] = 1; if (h.no[c] & 2) continue; const v = h.v[c], arr = h.arr[c];
     for (const [w, s] of out[v]) if (arr + s < ready[w]) ready[w] = arr + s;
     if (to.has(v)) best = Math.min(best, arr + to.get(v));
   }
@@ -122,15 +122,15 @@ function profile(net, h, from, to, { used, until, slack = Infinity }) {
   for (let j = h.n - 1; j >= 0; j--) {
     const c = h.order[j]; if (used && !used[c]) continue; const arr = h.arr[c]; if (arr > until) continue;
     if (latest >= 0 && h.dep[c] < latest - slack) break;
-    const r = h.run[c], v = h.v[c], e = at(v, arr), tight = e >= 0 ? Math.max(0, 120 - (dep[e] - arr)) * TINY : 0; let least = Infinity, any = false;
+    const r = h.run[c], v = h.v[c], shut = h.no[c] & 2, e = shut ? -1 : at(v, arr), tight = e >= 0 ? Math.max(0, 120 - (dep[e] - arr)) * TINY : 0; let least = Infinity, any = false;
     for (let k = 0; k < R; k++) {
       const i = r * R + k; let x = stay[i];
-      if (!k && end[v] < Infinity && arr + end[v] <= until) { const y = arr + end[v] * (1 + TINY); if (y < x - 1e-9) { x = y; off[i] = c; } }
+      if (!k && !shut && end[v] < Infinity && arr + end[v] <= until) { const y = arr + end[v] * (1 + TINY); if (y < x - 1e-9) { x = y; off[i] = c; } }
       if (k && e >= 0 && val[e * R + k - 1] + tight < x - 1e-9) { x = val[e * R + k - 1] + tight; off[i] = c; }
       if (x >= least - .5) x = Infinity; // more rides and no earlier: never worth it
       stay[i] = x; if (x < Infinity) { any = true; least = x; }
     }
-    if (!any) continue;
+    if (!any || h.no[c] & 1) continue;
     const u = h.u[c], t = h.dep[c];
     for (const [w, s, walk] of net.into[u]) if (t - s >= 0) put(w, t - s, c, r, walk * TINY);
     if (first[u] !== undefined && t - first[u] >= 0) put(N, t - first[u], c, r, first[u] * TINY);

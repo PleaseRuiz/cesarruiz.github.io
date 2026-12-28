@@ -14,8 +14,11 @@ export function dayOf(ymd) {
   return { ymd, dow: (new Date(u * 1000).getUTCDay() + 6) % 7, zero: u - (parts(u).hour - 12) * 3600 - 43200 };
 }
 
+const utc = (ymd, n = 0) => Date.UTC(+ymd.slice(0, 4), ymd.slice(4, 6) - 1, ymd.slice(6) - n);
 /** The date n days before (or after, if negative). */
-export const back = (ymd, n) => new Date(Date.UTC(+ymd.slice(0, 4), ymd.slice(4, 6) - 1, ymd.slice(6) - n)).toISOString().slice(0, 10).replace(/-/g, '');
+export const back = (ymd, n) => new Date(utc(ymd, n)).toISOString().slice(0, 10).replace(/-/g, '');
+/** Days from one date to a later one. */
+export const days = (a, b) => Math.round((utc(b) - utc(a)) / 86400000);
 
 export const clock = t => CLOCK.format(t * 1000);     // 8:42 PM
 export const date = t => DAY.format(t * 1000);        // Thu, Dec 24

@@ -1,5 +1,5 @@
 // Which trains are out, where each one is, and when it calls at each station. No page, no map: plain data in, plain data out.
-import { serviceDay, dayOf, back } from './time.js';
+import { serviceDay, dayOf, back, days } from './time.js';
 import { measure } from './geo.js';
 
 /** A railroad ready for use: one file from data/, joined to its entry in SYSTEMS (look.js). */
@@ -7,32 +7,39 @@ export function system(look, json) {
   return { ...json, key: look.key, look, tracks: json.shapes.map(measure), live: null, days: new Map() };
 }
 
-/** For each part of a railroad's data, the days that have trains of their own: holidays, big games. */
-function special(sys) {
-  if (sys.special) return sys.special;
-  const pairs = new Set(sys.trips.map(t => t[5] + ' ' + sys.routes[sys.patterns[t[2]].route][4])), out = sys.until.map(() => new Set());
-  for (const p of pairs) { const [s, part] = p.split(' '), { add, cut } = sys.services[s]; for (const ymd of [...add, ...cut]) out[part].add(ymd); }
-  return sys.special = out;
+const serves = (s, ymd, dow) => !s.cut.includes(ymd) && (s.add.includes(ymd) || (s.days[dow] === '1' && s.start <= ymd && ymd <= s.end));
+/** For each part of a railroad's data: its first and last day, the days listed by date (holidays, big games), and how many trips each service has. */
+function parts(sys) {
+  if (sys.parts) return sys.parts;
+  const out = sys.until.map(end => ({ from: end, end, odd: new Set(), trips: new Map() }));
+  for (const t of sys.trips) { const { trips } = out[sys.routes[sys.patterns[t[2]].route][4]]; trips.set(t[5], (trips.get(t[5]) || 0) + 1); }
+  for (const part of out) for (const id of part.trips.keys()) {
+    const { start, add, cut } = sys.services[id]; for (const ymd of [...add, ...cut]) part.odd.add(ymd);
+    for (const ymd of [start, ...add]) if (ymd !== '0' && ymd < part.from) part.from = ymd;
+  }
+  return sys.parts = out;
 }
-/** The day whose trains run on ymd: that day itself, or past the end of the timetable the last ordinary one of the same weekday. */
-function stand(ymd, end, odd) {
-  if (ymd <= end) return ymd;
-  while (ymd > end) ymd = back(ymd, 7);
-  let y = ymd; for (let i = 0; i < 8 && odd.has(y); i++) y = back(y, 7);
-  return odd.has(y) ? ymd : y; // where every day is listed one by one, none is ordinary
+/** The day whose trains run on a day: that day itself, or, outside the days the timetable covers, the nearest ordinary one of the same weekday. */
+function stand(sys, { ymd, dow }, { from, end, odd, trips }) {
+  if (ymd >= from && ymd <= end) return ymd;
+  const by = ymd > end ? 7 : -7, near = back(ymd, by * Math.ceil((by > 0 ? days(end, ymd) : days(ymd, from)) / 7)), weeks = Array.from({ length: 8 }, (_, i) => back(near, by * i)).filter(y => y >= from && y <= end);
+  // Ordinary: about as many trains as on most of these eight, and if possible not a day listed by its date.
+  const n = weeks.map(y => { let sum = 0; for (const [id, many] of trips) if (serves(sys.services[id], y, dow)) sum += many; return sum; }), usual = [...n].sort((a, b) => a - b)[n.length >> 1], ordinary = (_, i) => Math.abs(n[i] - usual) <= usual * .1;
+  return weeks.find((y, i) => ordinary(y, i) && !odd.has(y)) || weeks.find(ordinary) || near;
 }
+/** Whether a day's trains are borrowed from another week, because the timetable of that part of the railroad ends before it ({ after: last day }) or starts later ({ before: first day }). */
+export function borrowed(sys, part, ymd) { const { from, end } = parts(sys)[part]; return ymd > end ? { after: end } : ymd < from ? { before: from } : null; }
 
 // Every trip of one service day.
 function dayRuns(sys, day) {
   const kept = sys.days.get(day.ymd); if (kept) { sys.days.delete(day.ymd); sys.days.set(day.ymd, kept); return kept; } // to the end of the line: the day unused longest goes first
-  const out = [], dates = sys.until.map((end, part) => stand(day.ymd, end, special(sys)[part]));
+  const out = [], dates = parts(sys).map(part => stand(sys, day, part));
   const runs = new Set(), svc = {};
   for (const trip of sys.trips) {
     const pat = sys.patterns[trip[2]], ymd = dates[sys.routes[pat.route][4]], k = trip[5] + ymd;
-    if (svc[k] === undefined) { const s = sys.services[trip[5]]; svc[k] = !s.cut.includes(ymd) && (s.add.includes(ymd) || (s.days[day.dow] === '1' && s.start <= ymd && ymd <= s.end)); }
-    if (!svc[k]) continue;
+    if (!(svc[k] ??= serves(sys.services[trip[5]], ymd, day.dow))) continue;
     const prof = sys.profiles[trip[3]], base = day.zero + trip[4];
-    out.push(plan({ sys, trip, key: `${sys.key}/${trip[0]}/${day.ymd}`, ymd: day.ymd, pat, base, prof, track: sys.tracks[pat.shape], start: base + prof[1], end: base + prof[prof.length - 2] }));
+    out.push(plan({ sys, trip, key: `${sys.key}/${trip[0]}/${day.ymd}`, ymd: day.ymd, pat, base, prof, track: sys.tracks[pat.shape], start: base + prof[1], end: base + prof[prof.length - (pat.on ? 1 : 2)] }));
   }
   if (sys.days.size > 5) sys.days.delete(sys.days.keys().next().value);
   sys.days.set(day.ymd, out);
@@ -47,11 +54,11 @@ export function runsOn(sys, t) {
   return [...dayRuns(sys, dayOf(back(today.ymd, 1))), ...dayRuns(sys, today)];
 }
 
-/** True once any part of a railroad's timetable has run out on the day of t. */
-export const stale = (sys, t) => { const { ymd } = serviceDay(t); return sys.until.some(end => ymd > end); };
+/** When a run is over: at its last stop, or, for a train that goes on beyond the map, when it leaves the last one on it. */
+export const over = run => (run.pat.on ? run.D : run.A)[run.D.length - 1];
 
-/** The runs to draw at time t: from a minute before leaving until 40 seconds after the last arrival. */
-export const out = (runs, t) => runs.filter(r => !r.cancelled && r.D[0] - 60 < t && t < r.A[r.A.length - 1] + 40);
+/** The runs to draw at time t: from a minute before leaving until 40 seconds after they are over. */
+export const out = (runs, t) => runs.filter(r => !r.cancelled && r.D[0] - 60 < t && t < over(r) + 40);
 
 /**
  * Work a live report into a run. Sets A and D (arrival and departure at each stop, in seconds since 1970), live, late (seconds) and cancelled.
@@ -89,7 +96,7 @@ export function next(run, t) { let i = 0; while (i < run.D.length && t >= run.D[
 export function lateAt(run, t) {
   if (!run.live) return 0;
   const { A, D, base, prof, pat, report } = run, n = D.length, i = Math.min(next(run, t), n - 1), told = report.stops?.find(s => (s.k ?? pat.ids.indexOf(s.id)) === i)?.late;
-  return told ?? (!i || (t >= A[i] && i < n - 1) ? D[i] - base - prof[2 * i + 1] : A[i] - base - prof[2 * i]);
+  return told ?? (!i || (t >= A[i] && (i < n - 1 || pat.on)) ? D[i] - base - prof[2 * i + 1] : A[i] - base - prof[2 * i]);
 }
 
 /** Metres along the track at time t, easing out of and into stations. */
@@ -104,12 +111,12 @@ export function where(run, t) {
 /** Metres a second at time t, by the timetable's own pace between stops. */
 export const speed = (run, t) => (where(run, t + 1) - where(run, t - 1)) / 2;
 
-/** The next n departures from a station: [{ run, k, dep, arr }], soonest first. Trains that end there are left out. */
+/** The next n departures from a station: [{ run, k, dep, arr }], soonest first. Trains that end there or let nobody on are left out. */
 export function departures(sys, station, t, n = 8, within = 86400) {
   const list = [];
   for (const run of runsOn(sys, t)) {
-    if (run.cancelled) continue;
-    for (let k = run.pat.stops.indexOf(station); k >= 0 && k < run.D.length - 1; k = run.pat.stops.indexOf(station, k + 1)) if (run.D[k] >= t && run.D[k] < t + within) list.push({ run, k, dep: run.D[k], arr: run.A[k] });
+    if (run.cancelled) continue; const { stops, on, noentry } = run.pat, last = run.D.length - (on ? 1 : 2);
+    for (let k = stops.indexOf(station); k >= 0 && k <= last; k = stops.indexOf(station, k + 1)) if (run.D[k] >= t && run.D[k] < t + within && !noentry?.includes(k)) list.push({ run, k, dep: run.D[k], arr: run.A[k] });
   }
   return list.sort((a, b) => a.dep - b.dep).slice(0, n);
 }

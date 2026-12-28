@@ -1,6 +1,6 @@
 # Bay Area trains
 
-Every train, tram, cable car and ferry in the San Francisco Bay Area, moving on a 3D map, at cesarruiz.com/trains/ once this is on
+The trains, trams, cable cars and ferries of the San Francisco Bay Area, moving on a 3D map, at cesarruiz.com/trains/ once this is on
 `main`. Pick one to see its stops, ride along behind it, plan a trip, or run the whole day forward and back.
 
 Inspired by Subwaze (subwaze.io), which does this for the New York subway. No code or artwork is taken from it.
@@ -13,6 +13,7 @@ Inspired by Subwaze (subwaze.io), which does this for the New York subway. No co
 | Capitol Corridor, Amtrak, Gold Runner | **Live.** Positions from Amtraker, a volunteer project, so it may pause without notice |
 | Caltrain, SMART, Muni Metro and cable cars, VTA light rail, ferries | **Timetable,** until the relay below is running |
 | Oakland Airport shuttle | Timetable, always. Nobody publishes where it is |
+| ACE, the airport AirTrain | Not on the map. 511.org gives out ACE's timetable only with a key |
 
 The page says which is which wherever it matters: a train with a solid roof is reported live, a hollow roof runs by the timetable.
 
@@ -34,6 +35,9 @@ They all report to 511.org, which gives out free keys. A key must not sit in a p
    - **In a terminal:** in the folder `trains/relay`, run `npx wrangler deploy`, then `npx wrangler secret put KEY_511`.
 3. Put the relay's address (it ends in `workers.dev`) in `RELAY` in `settings.js`.
 
+Stay on Cloudflare's free plan: if the map ever gets very busy, the relay then pauses until the next day, and there is never a bill. With the
+relay on, BART comes through it too, from BART's more exact trip feed.
+
 Never put the key itself in this repository. The relay has run in Cloudflare's own runtime on a test machine with made-up reports, not yet on
 Cloudflare or with 511's real ones. If something stays on "timetable" after this, 511's trip numbers probably differ from the timetable's.
 
@@ -46,7 +50,8 @@ is held back for a week, in case it was a mistake. One published ahead of its fi
 
 GitHub switches such weekly jobs off after 60 days without any activity in the repository. One click on the same page turns it back on.
 
-Without a refresh the map still runs: past the end of a timetable it repeats its last ordinary week and says so.
+Without a refresh the map still runs: past the end of a timetable it repeats the last ordinary week, before its start it borrows the first,
+and it says so. If the clock of a phone or computer is minutes off, the map notices from BART's board and goes by the right time.
 
 ## What is where
 

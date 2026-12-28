@@ -1,17 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { system, runsOn, out } from '../lib/engine.js';
-import { SYSTEMS } from '../lib/look.js';
+import { runsOn, out, plan, apply } from '../lib/engine.js';
+import { dayOf } from '../lib/time.js';
+import { all } from './frozen.js';
 import { html } from '../ui/dom.js';
 import { band, until, truth } from '../ui/words.js';
-import { trainCard, doing } from '../ui/train.js';
+import { trainCard, doing, inWords } from '../ui/train.js';
 import { stationCard, board, calls } from '../ui/station.js';
 import { noticesCard } from '../ui/notices.js';
 import { scenic } from '../ui/bar.js';
 
 const file = p => new URL('../' + p, import.meta.url), text = p => readFileSync(file(p), 'utf8');
-const sys = Object.fromEntries(SYSTEMS.map(s => [s.key, system(s, JSON.parse(text(`data/${s.key}.json`)))])), NOON = 1797969600 + 30 * 60; // Tue, Dec 22, 2026, 12:30 PM
+const sys = Object.fromEntries(all().map(s => [s.key, s])), NOON = 1797969600 + 30 * 60; // Tue, Dec 22, 2026, 12:30 PM
 const station = (key, name) => sys[key].stations.findIndex(s => s[0] === name);
 
 test('the page announces every module it will need, so that they load at once', () => {
@@ -61,4 +62,35 @@ test('a scenic ride is one that is out now', () => {
   const runs = Object.values(sys).flatMap(s => out(runsOn(s, NOON), NOON)), spot = r => ({ p: r.track.line[r.track.line.length >> 1] });
   for (let n = 0; n < 20; n++) assert.ok(runs.includes(scenic(runs, spot, NOON, null, n % 2)));
   assert.equal(scenic([], spot, NOON, null, false), null);
+});
+
+const plainly = h => String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), at = (ymd, h, m = 0) => dayOf(ymd).zero + h * 3600 + m * 60;
+const says = (key, name, t, more = {}) => plainly(stationCard({ sys: sys[key], i: station(key, name), others: [] }, { t, alerts: [], ...more }).main);
+
+test('the last boat of the evening is called the last, not followed by tomorrow\'s first', () => {
+  assert.match(says('ferry', 'Sausalito', at('20261229', 18, 5)), /SF Ferry Building .*25 min last one tonight/); assert.match(says('ferry', 'Sausalito', at('20261229', 21)), /tomorrow/);
+  assert.match(says('bart', 'Pittsburg / Bay Point', at('20261229', 23, 50)), /last one tonight/); assert.doesNotMatch(says('bart', 'Pittsburg / Bay Point', at('20261229', 23, 50)), /then 5:/);
+  assert.match(says('amtrak', 'Salinas', at('20261229', 10)), /last one today/);
+});
+
+test('trains that go on beyond the map are on the board, each on its own side', () => {
+  const groups = board(sys.amtrak, station('amtrak', 'Stockton'), at('20261229', 9)); assert.equal(groups.length, 2); assert.ok(groups.some(g => g.rows.length === 1 && g.rows[0].to === 'Bakersfield'));
+  const run = runsOn(sys.amtrak, at('20261229', 12)).find(r => r.trip[1] === '710' && r.ymd === '20261229'), n = run.D.length - 1;
+  assert.deepEqual([doing(run, run.A[n] + 5).what, doing(run, run.D[n] + 5).what, doing(run, run.D[n] + 5).name], ['Standing at', 'Gone on to', 'Bakersfield']);
+});
+
+test('a canceled train counts down to nothing', () => {
+  const t = NOON, run = plan({ ...out(runsOn(sys.bart, t), t)[0], A: null, D: null }, { cancelled: true, stops: [] }), card = trainCard(run, { t, replay: false, out: false });
+  assert.match(plainly(card.top), /This train is Canceled Not running\./); assert.doesNotMatch(plainly(card.top), /min/); assert.equal((String(card.main).match(/<s>/g) || []).length, run.D.length); assert.equal((String(card.main).match(/tabindex="0"/g) || []).length, 1); assert.doesNotMatch(inWords(run, t, false), /Next stop/);
+});
+
+test('whose timetable has ended, and only whose', () => {
+  const t = at('20270112', 12); assert.match(says('ferry', 'Sausalito', t), /timetable that ended Sat, Jan 9/); assert.doesNotMatch(says('ferry', 'Vallejo', t), /ended/); assert.match(says('ferry', 'SF Ferry Building', t), /Golden Gate Ferry: timetable that ended/);
+  const boat = (from, day) => truth(runsOn(sys.ferry, day).find(r => sys.ferry.stations[r.pat.stops[0]][0] === from), day, true).rest; assert.match(boat('Sausalito', t), /repeats its last week/); assert.equal(boat('Vallejo', t), '');
+  assert.match(says('amtrak', 'Davis', at('20261218', 12)), /timetable that starts Sun, Dec 20/);
+});
+
+test('live is only said of now', () => {
+  const { bart } = sys, t = NOON, i = station('bart', 'MacArthur'), r = board(bart, i, t)[0].rows[0].trains[0].run; bart.live = { time: t, source: 'BART', trips: new Map([[r.trip[0], { late: 300, date: r.ymd }]]) }; apply(bart);
+  assert.match(says('bart', 'MacArthur', t), /live , 5 min late/); assert.doesNotMatch(says('bart', 'MacArthur', t, { replay: true }), /live/); assert.match(says('bart', 'MacArthur', t, { replay: true }), /timetable and latest reports.*5 min late/); bart.live = null; apply(bart);
 });

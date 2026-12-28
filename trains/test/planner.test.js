@@ -22,7 +22,7 @@ function slow(from, to, t, hours) {
   let ready = net.nodes.map(n => metres(from, n) <= 1200 ? t + metres(from, n) * PACE : Infinity);
   for (let k = 0; k < 5; k++) {
     const there = Array(N).fill(Infinity);
-    for (const r of runs) { const n = net.along.get(r.pat); let on = false; for (let i = 0; i < n.length; i++) { if (on) there[n[i]] = Math.min(there[n[i]], r.A[i]); if (r.D[i] >= ready[n[i]]) on = true; } }
+    for (const r of runs) { const n = net.along.get(r.pat); let on = false; for (let i = 0; i < n.length; i++) { if (on && !r.pat.noexit?.includes(i)) there[n[i]] = Math.min(there[n[i]], r.A[i]); if (r.D[i] >= ready[n[i]] && !r.pat.noentry?.includes(i)) on = true; } }
     out.push(Math.min(out[k - 1] ?? Infinity, ...net.nodes.map((n, i) => metres(to, n) <= 1200 ? there[i] + metres(to, n) * PACE : Infinity)));
     ready = net.into.map(l => Math.min(...l.map(([v, s]) => there[v] + s)));
   }
@@ -35,7 +35,7 @@ function sound(j) {
   for (const l of j.legs) {
     assert.ok(l.dep >= t - .01 && l.arr > l.dep, 'in order'); t = l.arr;
     if (l.kind === 'ride') {
-      const { run, from, to } = l; assert.ok(from < to && run.D[from] === l.dep && run.A[to] === l.arr && !run.cancelled); const p = run.sys.stations[run.pat.stops[from]];
+      const { run, from, to } = l; assert.ok(from < to && run.D[from] === l.dep && run.A[to] === l.arr && !run.cancelled && !run.pat.noentry?.includes(from) && !run.pat.noexit?.includes(to)); const p = run.sys.stations[run.pat.stops[from]];
       if (last) assert.ok(hav(last, [p[1], p[2]]) < 5, 'boards where it is'); const q = run.sys.stations[run.pat.stops[to]]; last = [q[1], q[2]];
     } else { if (last) assert.ok(hav(last, l.from.p) < 5, 'walks from where it is'); assert.ok(Math.abs(l.secs - (l.arr - l.dep)) < .01 && l.metres > 0); last = l.to.p; }
   }
@@ -119,4 +119,12 @@ test('live lateness and cancelled trains count', () => {
 test('quick enough to answer while you type', () => {
   const list = []; for (let n = 0; n < 40; n++) { const a = any(), b = any(), t = performance.now(); ask(a, b, at(WED, 7 + rnd(12))); list.push(performance.now() - t); }
   list.sort((a, b) => a - b); console.log(`# median ${list[20].toFixed(0)} ms, slowest ${list[39].toFixed(0)} ms`); assert.ok(list[20] < 150, `median ${list[20]} ms`);
+});
+
+test('nobody is sent to a train that lets nobody on, nor told to get off where the doors stay shut', () => {
+  const amtrak = sysOf('amtrak'), at3 = at('20261229', 15, 12), no = j => rides(j).map(l => l.run.trip[1]);
+  for (const [a, b] of [['Sacramento', 'Emeryville'], ['Sacramento', 'Martinez'], ['Davis', 'Richmond']]) { const l = plans({ systems: [amtrak], from: st('amtrak', a), to: st('amtrak', b), at: at3 }); assert.ok(l.length); assert.ok(l.every(j => !no(j).includes('5')), `${a} to ${b}: ${l.map(no)}`); }
+  assert.deepEqual(no(best(plans({ systems: [amtrak], from: st('amtrak', 'Roseville'), to: st('amtrak', 'Emeryville'), at: at('20261229', 14) }))), ['5'], 'from Roseville it is the train to take');
+  const { pat } = runsOn(amtrak, at3).find(r => r.trip[1] === '5' && r.ymd === '20261229'); pat.noexit = [pat.stops.length - 1];
+  try { for (const by of [false, true]) { const l = plans({ systems: [amtrak], from: st('amtrak', 'Roseville'), to: st('amtrak', 'Emeryville'), at: at('20261229', by ? 18 : 14), by }); assert.ok(l.length); l.forEach(sound); } } finally { delete pat.noexit; }
 });

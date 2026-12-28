@@ -26,7 +26,7 @@ export function tripPlanner({ systems, now, near, here, chosen, changed, typing 
     if (!ends.from || !ends.to) { ways = null; pick = -1; chosen(null); return changed(); }
     const old = !fresh && ways?.[pick] && sign(ways[pick]); asked = now().t; ways = plans({ systems: systems(), from: ends.from, to: ends.to, at: planned(), by: when === 'by' });
     pick = ways.findIndex(j => sign(j) === old); if (pick < 0) pick = Math.max(0, ways.findIndex(j => j.best)); if (!ways.length) pick = -1;
-    chosen(ways[pick] || null, fresh); changed();
+    changed(); chosen(ways[pick] || null, fresh); // first the card, whose height says how much of the map is free
   }
   const show = () => { if (fields) for (const k of ['from', 'to']) fields[k].value = ends[k] ? nameOf(ends[k]) : ''; };
   function set(which, p) { ends[which] = p; const other = which === 'from' ? 'to' : 'from'; if (same(ends[other], p)) ends[other] = null; if (fields) ends[other] ? fields[which].blur() : lists[other].start(); show(); plan(); }
@@ -66,19 +66,19 @@ export function tripPlanner({ systems, now, near, here, chosen, changed, typing 
       const { run } = l, own = line(run.sys, run.pat.route), stops = l.to - l.from, stand = run.sys.key === 'bart' && /-(\d)$/.exec(run.pat.ids[l.from]);
       if (before?.kind === 'ride') out.push(html`<li class="walk">Change trains, ${span(l.dep - before.arr)}</li>`);
       out.push(html`<li class="ride" style="${band(own.color)}"><b>${stop(run, l.from)}</b><time>${bare(l.dep)}</time></li>
-        <li class="aboard" style="${band(own.color)}"><button data-do="run" data-key="${run.key}" data-id="${run.key}">${title(run)}</button><small>${[!['caltrain', 'ferry'].includes(run.sys.key) && !title(run).includes(own.name) && own.name, run.sys.key === 'caltrain' && `Train ${run.trip[1] || run.trip[0]}, ${own.name}`, stand && `platform ${stand[1]}`, `${stops} stop${stops > 1 ? 's' : ''}`].filter(Boolean).join(', ')}, ${run.live ? html`<b class="live">live</b>, ${lateness(run, l.dep).toLowerCase()}` : 'by the timetable'}</small></li>
+        <li class="aboard" style="${band(own.color)}"><button data-do="run" data-key="${run.key}" data-id="${run.key}">${title(run)}</button><small>${[!['caltrain', 'ferry'].includes(run.sys.key) && !title(run).includes(own.name) && own.name, run.sys.key === 'caltrain' && `Train ${run.trip[1] || run.trip[0]}, ${own.name}`, stand && `platform ${stand[1]}`, `${stops} stop${stops > 1 ? 's' : ''}`].filter(Boolean).join(', ')}, ${run.live ? html`${now().live ? html`<b class="live">live</b>` : 'by the latest report'}, ${lateness(run, l.dep).toLowerCase()}` : 'by the timetable'}</small></li>
         <li class="off" style="${band(own.color)}"><b>${stop(run, l.to)}</b><time>${bare(l.arr)}</time></li>`);
     });
     return html`<ol class="steps">${out}</ol>`;
   }
 
   function choices() {
-    const { t, live } = now();
+    const { live } = now();
     if (!ways) return html`<p class="side">${ends.from || ends.to ? 'Choose the other end of the trip.' : 'Choose where the trip starts and ends.'}</p>`;
     if (!ways.length) return html`<p class="side">No way found to get there by rail or ferry in the next day.</p>`;
     if (!ways[0].legs.length) return html`<p class="side">You are already there.</p>`;
-    const from = Math.min(...ways.map(j => j.dep)), to = Math.max(...ways.map(j => j.arr)), today = serviceDay(t).ymd;
-    return html`${when === 'now' && !live && html`<p class="side">Leaving at ${clock(t)}, the time on the map.</p>`}<ol class="ways">${ways.map((j, n) => {
+    const from = Math.min(...ways.map(j => j.dep)), to = Math.max(...ways.map(j => j.arr)), today = serviceDay(asked).ymd;
+    return html`${when === 'now' && !live && html`<p class="side">Leaving at ${clock(asked)}, the time on the map.</p>`}<ol class="ways">${ways.map((j, n) => {
       const walk = j.walk >= 60 && `${span(j.walk)} on foot`, rides = j.legs.some(l => l.kind === 'ride'), day = serviceDay(j.dep).ymd !== today && date(j.dep);
       return html`<li class="${n === pick ? 'chosen' : ''}"><button data-do="way" data-n="${n}" data-id="way${n}" aria-expanded="${n === pick}"><span class="num">${bare(j.dep)} <small>to</small> ${clock(j.arr)}</span><span class="num long">${span(j.arr - j.dep)}</span>${bar(j, from, to)}
         <small>${[day, rides ? j.changes ? `${j.changes} change${j.changes > 1 ? 's' : ''}` : 'no changes' : 'on foot', rides && walk].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase())}</small></button>${n === pick && steps(j)}</li>`;
@@ -88,9 +88,9 @@ export function tripPlanner({ systems, now, near, here, chosen, changed, typing 
   return {
     ends, plan, wire, set,
     swap() { [ends.from, ends.to] = [ends.to, ends.from]; show(); plan(); },
-    choose(n) { pick = n; chosen(ways[n]); changed(); },
-    /** Every so often: look again if the first train has left or a new report may have changed things. */
-    look() { if (ways && now().t - asked > 30 || now().t < asked) plan(false); },
+    choose(n) { pick = n; changed(); chosen(ways[n]); },
+    /** Every so often: look again, if time has moved on the map or a new report may have changed things. */
+    look() { const { t, live } = now(); if (ways && (live || when === 'now') && (t - asked > 30 || t < asked)) plan(false); },
     get journey() { return ways?.[pick] || null; },
     words: () => ways ? ways.length ? `${ways.length} ways. ${list([`Best leaves at ${clock(ways[pick].dep)} and arrives at ${clock(ways[pick].arr)}`])}.` : 'No way found.' : 'Plan a trip',
     card: () => ({ style: '--c:var(--sign-band);--on:var(--sign-ink)', name: 'Plan a trip', sub: '', top, main: choices(), foot: null, extra: 260 }),

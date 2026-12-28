@@ -221,7 +221,7 @@ export function amtraker(sys, json, now) {
     if (!stops.length) continue;
     const away = Math.max((stops[0].dep || stops[0].arr) - now, now - (stops[stops.length - 1].arr || stops[stops.length - 1].dep), 0), id = run.trip[0];
     if (near.has(id) && near.get(id) <= away) continue; // the same train yesterday and today: the one on the map now
-    near.set(id, away); trips.set(id, { stops: stops.sort((a, b) => a.k - b.k), date: run.ymd });
+    near.set(id, away); trips.set(id, { stops: stops.sort((a, b) => a.k - b.k), date: run.ymd, time });
   }
   return { time: newest || now, trips };
 }
@@ -293,9 +293,9 @@ const way = (a, b) => (Math.atan2((b[0] - a[0]) * Math.cos(a[1] * RAD), b[1] - a
 /**
  * Fetch live reports and keep every system's `live` up to date. now() is the real time, whatever moment the map shows.
  * Each job lists its ways to ask, best first. A way that fails rests for longer and longer (up to 15 minutes) and the next takes over;
- * when all fail, the last reports are used until they are too old, and then the timetable.
+ * when all fail, the last reports are used until they are too old, and then the timetable. told(t): what BART's clock says, before its board is read.
  */
-export function liveFeeds({ systems, now, changed, relay = RELAY, get = fetch, hidden = () => document.hidden }) {
+export function liveFeeds({ systems, now, changed, told = () => {}, relay = RELAY, get = fetch, hidden = () => document.hidden }) {
   const on = new Set(), readers = new Map(), sysOf = key => [...systems.values()].find(s => s.key === key);
   const reader = (sys, name, make) => { const k = name + sys.key, r = readers.get(k); if (r?.sys === sys) return r.read; const read = make(sys); readers.set(k, { sys, read }); return read; };
   const ask = async (url, as) => {
@@ -307,14 +307,14 @@ export function liveFeeds({ systems, now, changed, relay = RELAY, get = fetch, h
   const jobs = [
     { keys: ['bart'], keep: 240, ways: [
       base && via('BART trips', 30, async ([sys]) => [[sys, tripFeed(sys, await ask(base + '/bart'), now())]]),
-      via('BART', 30, async ([sys]) => { const json = await ask(`${BART}etd.aspx?cmd=etd&orig=ALL&key=${BART_KEY}&json=y`, 'json'); return [[sys, reader(sys, 'board', bartBoard)(json, now())]]; }),
+      via('BART', 30, async ([sys]) => { const json = await ask(`${BART}etd.aspx?cmd=etd&orig=ALL&key=${BART_KEY}&json=y`, 'json'); await told(boardTime(json.root)); return [[sys, reader(sys, 'board', bartBoard)(json, now())]]; }),
     ] },
     { keys: ['amtrak'], keep: 900, ways: [via('Amtraker', 180, async ([sys]) => [[sys, amtraker(sys, await ask(AMTRAKER, 'json'), now())]])] },
     { keys: ['caltrain', 'smart', 'muni', 'vta', 'ferry'], keep: 300, ways: [base && via('511', 66, async list => {
       const feed = await ask(base + '/rest'); return list.map(sys => [sys, reader(sys, 'vehicles', vehicles)(feed, now())]);
     })] },
   ].map(j => ({ ...j, ways: j.ways.filter(Boolean), due: 0, asked: 0, busy: false }));
-  let timer = null;
+  let timer = null, before = 0;
 
   function set(sys, live) { if (!live && !sys.live) return; sys.live = live; apply(sys); changed(sys); }
 
@@ -324,21 +324,25 @@ export function liveFeeds({ systems, now, changed, relay = RELAY, get = fetch, h
     for (const w of job.ways) {
       if (w.rest > start) continue;
       try {
-        const got = await w.read(list); w.fails = 0; job.due = start + w.every;
+        const got = await w.read(list); w.fails = 0; job.due = now() + w.every;
         if (timer !== null) for (const [sys, { time, trips }] of got) if (on.has(sys.key) && sysOf(sys.key) === sys) {
           // Up but empty while trains should be out: that says nothing about them.
           set(sys, trips.size || !out(runsOn(sys, now()), now()).length ? { time, source: w.source, trips } : null);
         }
         job.busy = false; return;
-      } catch { w.rest = start + Math.min(900, w.every * 2 ** ++w.fails); }
+      } catch { w.rest = now() + Math.min(900, w.every * 2 ** ++w.fails); }
     }
     job.due = Math.min(...job.ways.map(w => w.rest)); job.busy = false;
   }
 
   function tick() {
-    const t = now();
+    const t = now(); if (t < before - 5 || t > before + 120) for (const j of jobs) { j.due = 0; for (const w of j.ways) w.rest = 0; } before = t; // the clock was put right, or the computer slept
     for (const j of jobs) {
-      for (const k of j.keys) { const sys = sysOf(k); if (sys?.live && t - sys.live.time > j.keep) set(sys, null); }
+      for (const k of j.keys) {
+        const sys = sysOf(k), live = sys?.live; if (!live) continue; if (t - live.time > j.keep) { set(sys, null); continue; }
+        const old = [...live.trips].filter(([, r]) => t - r.time > j.keep); if (!old.length) continue; // a train that has gone silent while others still report
+        for (const [id] of old) live.trips.delete(id); apply(sys); changed(sys);
+      }
       if (!j.busy && j.ways.length && t >= j.due && !hidden()) run(j);
     }
   }

@@ -81,9 +81,29 @@ test('departures are in order, in the future, and never the end of the line', ()
     const sys = load(key), t = noon(sys);
     for (let i = 0; i < sys.stations.length; i += 3) {
       const d = E.departures(sys, i, t, 6);
-      for (const [j, x] of d.entries()) { assert.ok(x.dep >= t && (!j || x.dep >= d[j - 1].dep)); assert.equal(x.run.pat.stops[x.k], i); assert.ok(x.k < x.run.D.length - 1); }
+      for (const [j, x] of d.entries()) { assert.ok(x.dep >= t && (!j || x.dep >= d[j - 1].dep)); assert.equal(x.run.pat.stops[x.k], i); assert.ok(x.k < x.run.D.length - 1 || x.run.pat.on); }
     }
   }
+});
+
+test('a train that goes on beyond the map is on the board of its last station here, and out until it leaves', () => {
+  const sys = load('amtrak'), at = (n, h) => E.departures(sys, sys.stations.findIndex(s => s[0] === n), dayOf('20261229').zero + h * 3600, 40).filter(d => d.run.ymd === '20261229');
+  assert.deepEqual(at('Stockton', 0).filter(d => d.run.pat.on).map(d => [d.run.trip[1], d.run.pat.on]), ['710', '712', '714', '718', '716'].map(n => [n, 'Bakersfield']));
+  assert.ok(at('Sacramento', 12).some(d => d.run.pat.on === 'Seattle')); assert.ok(at('Salinas', 6).some(d => d.run.pat.on === 'Los Angeles'));
+  const { run, dep, k } = at('Stockton', 0).find(d => d.run.pat.on); assert.equal(k, run.D.length - 1); assert.equal(E.over(run), dep); assert.equal(run.end, dep);
+  assert.ok(dep > run.A[k] + 60, 'it stands there a while'); assert.equal(E.out([run], dep - 5).length, 1); assert.equal(E.out([run], dep + 41).length, 0);
+});
+
+test('a train that only lets people off is not on the board', () => {
+  const sys = load('amtrak'), day = dayOf('20261229').zero, zephyr = E.runsOn(sys, day + 43200).find(r => r.trip[1] === '5' && r.ymd === '20261229'); assert.ok(zephyr.pat.noentry.length);
+  for (const [k, s] of zephyr.pat.stops.entries()) if (k < zephyr.D.length - 1) assert.equal(E.departures(sys, s, day, 200).some(d => d.run === zephyr), !zephyr.pat.noentry.includes(k), sys.stations[s][0]);
+});
+
+test('before its first day a timetable borrows its first ordinary week, and says so', () => {
+  const sys = load('amtrak'), count = ymd => E.out(E.runsOn(sys, dayOf(ymd).zero + 43200), dayOf(ymd).zero + 43200).length;
+  assert.equal(count('20261218'), count('20270108')); assert.ok(count('20261218') >= 7, 'a Friday before Christmas'); assert.ok(count('20261212') > 3, 'a Saturday');
+  assert.deepEqual(E.borrowed(sys, 0, '20261218'), { before: '20261220' }); assert.equal(E.borrowed(sys, 0, '20261220'), null); assert.equal(E.borrowed(sys, 1, '20261218'), null); assert.deepEqual(E.borrowed(sys, 1, '20270702'), { after: '20270701' });
+  assert.ok(count('19990105') > 3 && count('20990105') > 3, 'a hundred years away it still answers');
 });
 
 test('past its end a timetable repeats its last ordinary week, not a holiday', () => {
