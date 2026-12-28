@@ -20,6 +20,13 @@ test('the first live report of a train that is late puts it where it is, within 
   pass(4); for (const r of some) assert.ok(Math.abs(off(r)) < 120, `${r.key} is still drawn ${Math.round(off(r))} m off`); mock.restoreAll();
 });
 
+test('a train that turns out to be still in the station it just left waits for its time, and does not race back', () => {
+  const { all, pass, late, layer } = show(NOON), some = all().filter(r => r.A[r.A.length - 1] > NOON + 1500 && r.D[0] < NOON - 900).slice(0, 12); for (const r of some) late(r, 0); pass(5);
+  const last = new Map(some.map(r => [r, layer.spot(r).d])); let now = NOON + 5; for (const r of some) late(r, 85); // most are between stations, some have just left one
+  pass(130, () => { now += 1 / 60; for (const r of some) { const { d } = layer.spot(r); assert.ok(d > last.get(r) - .01, `${r.key} went back`); last.set(r, d); } });
+  for (const r of some) assert.ok(Math.abs(layer.spot(r).d - where(r, now)) < 120, `${r.key} is still ${Math.round(layer.spot(r).d - where(r, now))} m off`); mock.restoreAll();
+});
+
 test('after that a small correction never makes a train go backwards, and a large one does not take minutes', () => {
   const { all, pass, off, late, layer } = show(NOON), some = all().filter(r => r.A[r.A.length - 1] > NOON + 1500 && r.D[0] < NOON - 900).slice(0, 12); for (const r of some) late(r, 60); pass(5);
   for (const r of some) late(r, 75); const last = new Map(); let small = 0;

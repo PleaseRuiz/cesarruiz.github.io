@@ -49,13 +49,13 @@ export function sift(b) {
   return out;
 }
 
-const BAD_KEY = 'It refuses the key. Is there a typing mistake in it?', TROUBLE = { 0: 'It does not answer.', 200: 'What it sends is not a list of trains.', 401: BAD_KEY, 403: BAD_KEY, 429: 'It has been asked too often with this key. Is the key in use elsewhere?' };
+const TROUBLE = { 0: 'It does not answer.', 200: 'What it sends is not a list of trains.', 429: 'It has been asked too often.' }, BAD_KEY = 'It refuses the key. Is there a typing mistake in it?', KEYED = { 401: BAD_KEY, 403: BAD_KEY, 429: 'It has been asked too often with this key. Is the key in use elsewhere?' }; // BART's needs no key
 /** How a feed is doing, for whoever set the relay up and opens its address. */
 function health(path, s, env) {
   const { every, url } = FEEDS[path], now = Date.now() / 1000;
   if (!url(env)) return 'no key yet. In Cloudflare, give this Worker a secret named KEY_511 that holds it.';
   if (!s.fails) return `works. Last heard ${Math.round(now - s.got)} seconds ago.`;
-  return `does not work. ${TROUBLE[s.said] || `It answers with error ${s.said}.`} Next try in ${Math.max(1, Math.ceil((s.asked + pause(s, every) - now) / 60))} min.`;
+  return `does not work. ${(path === '/rest' && KEYED[s.said]) || TROUBLE[s.said] || `It answers with error ${s.said}.`} Next try in ${Math.max(1, Math.ceil((s.asked + pause(s, every) - now) / 60))} min.`;
 }
 const pause = (s, every) => Math.min(900, every * 2 ** s.fails); // seconds from one request to the next
 const mark = s => { let h = 5381; for (const c of s) h = (h * 33 ^ c.charCodeAt()) >>> 0; return h; }; // changes when the key does, and says nothing about it
@@ -73,7 +73,7 @@ export class Gate {
   /** What is known of a feed, after asking for it once more if its time has come. */
   async feed(path) {
     const { every, url, keep } = FEEDS[path], now = Date.now() / 1000, from = url(this.env), s = this.feeds[path] ||= await this.ctx.storage.get(path) || { asked: 0, fails: 0, got: 0, body: null };
-    if (from && s.mark !== mark(from)) { s.mark = mark(from); s.fails = 0; } // a corrected key does not wait for what the wrong one did
+    if (from && s.mark !== mark(from)) { s.mark = mark(from); s.fails = s.asked = 0; } // a corrected key is tried at once, whatever came of the wrong one
     if (from && !this.asking[path] && now - s.asked >= pause(s, every)) this.asking[path] = this.ask(path, s, from, keep, now).finally(() => { this.asking[path] = null; });
     await this.asking[path]; return s;
   }

@@ -208,7 +208,9 @@ test('relay: its own page says in plain words what works, and a corrected key is
   c.env.KEY_511 = ''; let s = await page(); assert.match(s, /BART: works\. Last heard 0 seconds ago\./); assert.match(s, /511\.org: no key yet/);
   c.env.KEY_511 = 'open sesame'; s = await page(); assert.match(s, /511\.org: does not work\. It refuses the key\..* Next try in 3 min\./);
   for (let i = 0; i < 200; i++) await page(); const n = c.calls.filter(u => u.includes('511')).length; assert.ok(n < 7, `${n} requests in twenty minutes`); // looking at it does not ask more often
-  c.env.KEY_511 = ' sesame-key\n'; c.later(60); s = await page(); assert.match(s, /511\.org: works\./); assert.equal(c.calls.at(-1).split('api_key=')[1], 'sesame-key'); c.end();
+  c.env.KEY_511 = ' sesame-key\n'; c.later(60); s = await page(); assert.match(s, /511\.org: works\. Last heard 0 seconds ago/); assert.equal(c.calls.at(-1).split('api_key=')[1], 'sesame-key');
+  c.env.KEY_511 = 'open sesame'; s = await page(); assert.match(s, /511\.org: does not work\. It refuses the key/); c.env.KEY_511 = 'sesame-key'; s = await page(); assert.match(s, /511\.org: works\. Last heard 0 seconds ago/, 'a key corrected within seconds is tried, not believed'); c.end();
+  c = cloud(async url => url.includes('bart') ? new Response('no', { status: 403 }) : new Response(feed(Math.round(c.now()), []))); s = await page(); assert.match(s, /BART: does not work\. It answers with error 403/); c.end();
 });
 
 test('the relay is found however its address was typed', () => {

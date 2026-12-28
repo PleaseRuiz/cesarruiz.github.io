@@ -238,9 +238,9 @@ export function trainsLayer({ map, bundle, height, still }) {
         if (jump || isNaN(v.g) || still) { v.off = v.pace = 0; v.far = false; }
         else {
           const change = v.g - g0; // not zero: a new report has moved it since the last picture
-          if (Math.abs(change) > .01) { v.off += change; v.far = first || v.off > .75 * (where(run, t + 30) - g); }
-          if (v.off) { // ease over to the true place. A train shown too far ahead only slows down and waits, if half a minute of that is enough; if not, or after its first report, it goes straight there
-            v.pace += (-2.6 * v.off - 3.2 * v.pace) * real; let step = v.pace * real; if (!v.far) { step = Math.max(step, -.75 * Math.max(0, g - g0)); v.pace = real ? step / real : 0; }
+          if (Math.abs(change) > .01) { v.off += change; v.far = first || v.off > where(run, t + 90) - g + 1; }
+          if (v.off) { // ease over to the true place. A train shown too far ahead only slows down and waits, if the true one gets there within a minute and a half; if not, or after its first report, it goes straight there
+            v.pace += (-2.6 * v.off - 3.2 * v.pace) * real; let step = v.pace * real; if (!v.far) { step = Math.max(step, -.9 * Math.max(0, g - g0)); v.pace = real ? step / real : 0; }
             v.off += step; if (Math.abs(v.off) < .5 && Math.abs(v.pace) < 2 && (v.off < 0 || v.far || v.off <= .5 * (g - g0))) { v.off = v.pace = 0; v.far = false; }
           }
         }

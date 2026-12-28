@@ -61,8 +61,9 @@ test('the page opens with every railroad, its stations and its trains on the map
   assert.deepEqual(p.faults(), []); await p.close();
 });
 
-test('a link to a station opens it with the boards of all railroads there, on a phone', how, async () => {
+test('a link to a station opens it with the boards of all railroads there, on a phone; and a ride is one tap away', how, async () => {
   const p = await open('#station-powell-st', [390, 700, true]); await p.see(`/BART/.test(document.body.innerText) && /Muni/.test(document.querySelector('[role=dialog], #card, .card')?.innerText || '')`);
+  await p.run(`document.querySelector('#card .shut').click()`); await p.run(`${button('Ride')}.click()`); await p.see('!!trains().ride.run');
   assert.deepEqual(p.faults(), []); await p.close();
 });
 

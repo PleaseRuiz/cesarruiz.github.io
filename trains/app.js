@@ -8,7 +8,7 @@ import { at as along } from './lib/geo.js';
 import { bundles } from './lib/bundles.js';
 import { liveFeeds } from './lib/live.js';
 import { serviceAlerts } from './lib/alerts.js';
-import { search, sights as seen, railroads, words } from './lib/search.js';
+import { search, sights as seen, wish, words } from './lib/search.js';
 import { json } from './lib/get.js';
 import { makeScene, air } from './map/scene.js';
 import { trainsLayer } from './map/trains.js';
@@ -195,22 +195,25 @@ function fold() { for (const c of ['open', 'searching']) { body.classList.remove
 /** Puts a sheet away by hand. Whoever uses the keyboard is back at the button that opened it. */
 function leave() {
   const n = ['searching', 'open', 'strip'].findIndex(c => body.classList.contains(c)), at = document.activeElement, lost = at === body || $('plate').contains(at) || $('day').contains(at);
-  find.close(); fold(); if (n >= 0 && lost && !roomy.matches) $('dock').children[n].focus({ preventScroll: true });
+  find.close(); fold(); if (n >= 0 && lost && !roomy.matches) $('dock').querySelector(`[data-do=${['search', 'lines', 'day'][n]}]`).focus({ preventScroll: true });
 }
 
 const find = finder({
   input: $('find'), list: $('found'), opened() { $('plate').classList.add('searching'); body.classList.add('searching'); }, closed() { $('find').value = ''; $('plate').classList.remove('searching'); body.classList.remove('searching'); },
   options(text) {
     const near = middle(), go = r => open({ kind: 'station', sys: r.sys, i: r.i, others: r.others }, { alone: true, fly: true }), own = (name, note, act) => ({ apart: true, body: html`<span><b class="to">${name}</b><small>${note}</small></span>`, go: act });
-    const list = s => stations(loaded(), s, near, go, 7, { see: sight }), end = s => { const [r] = search(loaded(), s, { near, max: 1 }), v = (!r || r.loose) && seen(s).find(x => x.walk && !(r && x.loose)); return v ? { at: v.at, name: v.name } : r; }, label = p => p.sys ? p.sys.stations[p.i][0] : p.name;
+    const list = s => stations(loaded(), s, near, go, 7, { see: sight }), end = (s, by = near) => { const [r] = search(loaded(), s, { near: by, max: 1 }), v = (!r || r.loose) && seen(s).find(x => x.walk && !(r && x.loose)); return v ? { at: v.at, name: v.name } : r; }, label = p => p.sys ? p.sys.stations[p.i][0] : p.name;
     const between = (from, to) => { trip.ends.from = from; trip.ends.to = to; open({ kind: 'trip' }, { alone: true }); trip.plan(); };
     // "Fruitvale to SFO"; "to SFO" and "how do I get to SFO" leave the start open; "ferry to Sausalito" says which landing is meant, and nothing about the start.
-    const parts = text.replace(/\s+to\s*$/i, '').split(/(?:^|\s+)to\s+/i), start = parts[0].replace(/^\s*from\s+/i, ''), goal = parts.length > 1 && parts[parts.length - 1].trim(), by = railroads(start) && start;
+    const { start, goal, by, from: leaving } = wish(text), full = s => by && end(`${by} ${s}`) ? `${by} ${s}` : s, from = start && (goal || leaving) ? end(full(start)) : null;
     if (goal) {
-      const from = by || !start.trim() ? null : end(start), to = (by && end(`${by} ${goal}`)) || end(goal);
-      if (to) return from ? [own(`${label(from)} to ${label(to)}`, 'Plan this trip', () => between(from, to))] : [own(`Trip to ${label(to)}`, 'Choose where it starts', () => between(null, to)), ...list(by && end(`${by} ${goal}`) ? `${by} ${goal}` : goal)];
-    } else if (start !== parts[0]) { const from = end(start); if (from) return [own(`Trip from ${label(from)}`, 'Choose where it ends', () => between(from, null)), ...list(start)]; }
-    if (words(text).length) return list(start);
+      const by = from && /^(the )?(international |intl )?airport$/i.test(goal) ? from.at || from.sys.stations[from.i].slice(1, 3) : near, s = full(goal), to = end(s, by); if (!to) return list(goal); // the airport on this side of the Bay
+      if (!from) return [own(`Trip to ${label(to)}`, 'Choose where it starts', () => between(null, to)), ...list(s)];
+      const more = to.sys ? search(loaded(), s, { near: by, max: 4 }).slice(1).filter(r => ![r, ...r.others].some(x => x.sys === from.sys && x.i === from.i)).slice(0, 2) : []; // what else the end may mean
+      return [to, ...more].map(to => own(`${label(from)} to ${label(to)}`, 'Plan this trip', () => between(from, to)));
+    }
+    if (from) return [own(`Trip from ${label(from)}`, 'Choose where it ends', () => between(from, null)), ...list(start)];
+    if (words(text).length) return list(start || text);
     return [own('Plan a trip', 'From one station to another', () => open({ kind: 'trip' }, { alone: true })), !framed && navigator.geolocation && own('Near me', 'The stations closest to you', () => locate(p => { const [r] = search(loaded(), '', { near: p, max: 1 }); if (r && !ride.run) go(r); })), ...stations(loaded(), '', near || [-122.27, 37.81], go, 5, { first: recent() })].filter(Boolean);
   },
 });
@@ -353,10 +356,10 @@ function viewed() {
 }
 if (window.visualViewport) for (const e of ['resize', 'scroll']) visualViewport.addEventListener(e, viewed);
 roomy.addEventListener('change', () => { furnish(); fold(); card.fit(); scene.map?.setPadding(pads()); }); touch.addEventListener('change', furnish);
-let sized = 0, breadth = across();
+let sized = 0, breadth = across(), whole = false; // whole: the map showed the whole Bay before
 addEventListener('resize', () => {
-  card.fit(); strip.tick(clock.now()); if (across() === breadth) return; breadth = across(); clearTimeout(sized); // not for a keyboard or an address bar, which only change the height
-  sized = setTimeout(() => { const c = front(); if (c && !ride.run) c.kind === 'trip' ? visit(c) : reveal(); }, 350); // a phone turned on its side: what the card is about comes out from under it
+  card.fit(); strip.tick(clock.now()); if (across() === breadth) return; breadth = across(); if (!sized) whole = $('home').hidden && !cards.length; clearTimeout(sized); // not for a keyboard or an address bar, which only change the height
+  sized = setTimeout(() => { sized = 0; const c = front(); if (ride.run || !scene.map) return; if (c) c.kind === 'trip' ? visit(c) : reveal(); else if (whole) home(still ? 0 : 500); }, 350); // a phone turned on its side: what the card is about comes out from under it, and the whole Bay stays whole
 });
 let paused = 0; // a replay does not run on where nobody sees it
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (!clock.live && clock.speed) { paused = clock.speed; clock.play(0); } } else if (paused) { if (!clock.live && !clock.speed) clock.play(paused); paused = 0; } });

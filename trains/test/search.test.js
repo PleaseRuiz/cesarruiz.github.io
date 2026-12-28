@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { all } from './frozen.js';
 import { stations as offers } from '../ui/find.js';
-import { search, sights, railroads, words } from '../lib/search.js';
+import { search, sights, railroads, wish, words } from '../lib/search.js';
 
 const S = all();
 const first = (q, more) => { const r = search(S, q, more)[0]; return r ? `${r.sys.key} ${r.name}` : ''; };
@@ -14,11 +14,27 @@ const MEANT = {
   ballpark: 'muni King & 2nd', zoo: 'muni SF Zoo', 16: 'bart 16th St Mission', sixteenth: 'bart 16th St Mission', '16th Street': 'bart 16th St Mission', 'Saint James': 'vta St James', 'twenty-second': 'caltrain 22nd Street', embarc: 'bart Embarcadero',
   macarther: 'bart MacArthur', 'mac arthur': 'bart MacArthur', delnorte: 'bart El Cerrito Del Norte', 'del norte': 'bart El Cerrito Del Norte', sf: 'caltrain San Francisco', 'san francisco': 'caltrain San Francisco', oakland: 'bart 12th St Oakland', 'downtown oakland': 'bart 12th St Oakland',
   'fishermans wharf': "muni Fisherman's Wharf", 'FISHERMAN’S': "muni Fisherman's Wharf", '4th and king': 'muni 4th & King', 'sf caltrain': 'caltrain San Francisco', stanford: 'caltrain Palo Alto', 'pier 39': 'muni Embarcadero & Stockton', 'jack london': 'ferry Jack London Square', 'levis stadium': 'vta Great America', dublin: 'bart Dublin / Pleasanton',
-  pleasenton: 'bart Dublin / Pleasanton', 'mt view': 'caltrain Mountain View', 'mountain veiw': 'caltrain Mountain View', petaluma: 'smart Petaluma Downtown', 'santa rosa': 'smart Santa Rosa Downtown', sacramento: 'amtrak Sacramento', sausalito: 'ferry Sausalito', 'fruitvale bart': 'bart Fruitvale', 'embarcadero bart': 'bart Embarcadero', 'berkeley bart': 'bart Downtown Berkeley', 'palo alto caltrain': 'caltrain Palo Alto', 'caltrain palo alto': 'caltrain Palo Alto', 'bart sfo': 'bart SFO', 'frutvale bart': 'bart Fruitvale', 'ferry oakland': 'ferry Jack London Square', 'smart larkspur': 'smart Larkspur', 'emeryville amtrak': 'amtrak Emeryville', 'richmond ferry': 'ferry Richmond Ferry', 'light rail': 'vta Mountain View', millbrea: 'bart Millbrae', antoch: 'bart Antioch', 'daly city': 'bart Daly City', 'half moon bay': '',
+  pleasenton: 'bart Dublin / Pleasanton', 'mt view': 'caltrain Mountain View', 'mountain veiw': 'caltrain Mountain View', petaluma: 'smart Petaluma Downtown', 'santa rosa': 'smart Santa Rosa Downtown', sacramento: 'amtrak Sacramento', sausalito: 'ferry Sausalito', 'fruitvale bart': 'bart Fruitvale', 'embarcadero bart': 'bart Embarcadero', 'berkeley bart': 'bart Downtown Berkeley', 'palo alto caltrain': 'caltrain Palo Alto', 'caltrain palo alto': 'caltrain Palo Alto', 'bart sfo': 'bart SFO', 'frutvale bart': 'bart Fruitvale', 'ferry oakland': 'ferry Jack London Square', 'smart larkspur': 'smart Larkspur', 'emeryville amtrak': 'amtrak Emeryville', 'richmond ferry': 'ferry Richmond Ferry', 'light rail': 'vta Mountain View', millbrea: 'bart Millbrae', antoch: 'bart Antioch', downtown: 'bart Powell St', 'downtown berkeley': 'bart Downtown Berkeley', 'sjc airport': 'vta Metro/Airport', 'ucsf mission bay': 'muni Chase Center / UCSF', 'north beach': 'muni Chinatown (Rose Pak)', 'daly city': 'bart Daly City', 'half moon bay': '',
 };
 
 test('the first answer is the one people mean', () => {
   const wrong = Object.entries(MEANT).map(([q, want]) => [q, want, first(q)]).filter(([, want, got]) => got !== want); assert.deepEqual(wrong, []);
+});
+
+test('a second word that is only half typed never hides the place', () => {
+  const half = { 'millbrae b': 'bart Millbrae', 'millbrae ba': 'bart Millbrae', 'embarcadero bar': 'bart Embarcadero', 'richmond ba': 'bart Richmond', 'powell street ba': 'bart Powell St', 'powell str': 'bart Powell St', '16th str': 'bart 16th St Mission', 'castro str': 'muni Castro', '4th a': 'caltrain San Francisco', 'fruitvale t': 'bart Fruitvale', 'palo alto cal': 'caltrain Palo Alto' };
+  const wrong = Object.entries(half).map(([q, want]) => [q, want, first(q)]).filter(([, want, got]) => got !== want); assert.deepEqual(wrong, []);
+  assert.match(search(S, 'embarcadero b').map(r => r.name).join(), /Embarcadero & B/, 'a street that begins so still comes'); assert.deepEqual(search(S, 'half moon b'), []);
+});
+
+test('what a line asks for: where from, where to, by what', () => {
+  const says = (text, start, goal, by = '', from = false) => assert.deepEqual(wish(text), { start, goal, by, from }, text);
+  says('fruitvale to sfo', 'fruitvale', 'sfo'); says('Fruitvale to ', 'Fruitvale', ''); says('to sfo', '', 'sfo'); says('ferry to sausalito', '', 'sausalito', 'ferry'); says('from fruitvale', 'fruitvale', '', '', true); says('from fruitvale to ', 'fruitvale', '', '', true);
+  for (const s of ['how do i get to sfo', 'take me to sfo', 'go to sfo', 'me to sfo', 'directions to sfo', 'bus to sfo', 'way to sfo', 'how to get to sfo', 'I want to go to sfo']) says(s, '', 'sfo');
+  for (const s of ['take bart to sfo', 'bart to sfo', 'by bart to sfo']) says(s, '', 'sfo', 'bart'); says('next train to sfo', '', 'sfo', 'train');
+  for (const s of ['from fruitvale to sfo', 'how do i get from fruitvale to sfo', 'how do i get to sfo from fruitvale', 'sfo from fruitvale', 'get to sfo from fruitvale']) says(s, 'fruitvale', 'sfo', '', true); says('bart from fruitvale to sfo', 'fruitvale', 'sfo', 'bart', true); says('trains from fruitvale', 'fruitvale', '', 'trains', true);
+  says('the ferry building', 'the ferry building', ''); says('bart', 'bart', ''); says('', '', ''); says('   ', '', '');
+  for (const sys of S.values()) for (const [name] of sys.stations) { const w = wish(name); assert.ok(!w.goal && !w.from && w.start === name, name); } // no station's name is taken for a question
 });
 
 test('stations of several railroads at one place are one answer, and different places are not', () => {

@@ -52,10 +52,11 @@ const ground = [
     { id: 'd-road-' + id, source: 'detail', 'source-layer': 'road', type: 'line', minzoom, filter: ['in', ['get', 'c'], ['literal', c]], layout: round, paint: { 'line-width': byZoom(w), 'line-opacity': byZoom([[minzoom, 0], [minzoom + 1.2, id === 'small' ? .75 : .85]]) }, hue: { 'line-color': id === 'main' ? ['#fffaf0', '#6d5536'] : ['#fffdf6', id === 'middle' ? '#4e4334' : '#2d3036'] } })),
   { id: 'd-rail', source: 'detail', 'source-layer': 'rail', type: 'line', minzoom: 12, paint: { 'line-width': byZoom([[12, .5], [15, 1], [17, 1.6]]), 'line-opacity': .8 }, hue: { 'line-color': ['#a39d8f', '#3a4552'] } },
 ];
-const buildings = [['d-building', ['!=', ['get', 'w'], 1], ['#f4eee1', '#cbbdb4', '#28333d']], ['d-building-lit', ['==', ['get', 'w'], 1], ['#f7f2e7', '#eac48c', '#b87c3e']]].map(([id, filter, color]) => ({
-  id, source: 'detail', 'source-layer': 'building', type: 'fill-extrusion', minzoom: 12.2, filter: ['all', filter, ['>=', ['get', 'h'], ['step', ['zoom'], 24, 13, 15, 14, 9, 15, 0]]], // low houses only close up: from afar they would speckle the lines
+const TOWER = 55; // metres. From here up a building belongs to the skyline: seen clearly from afar, at its full height, and lit at night
+const buildings = [['d-building', false, false, ['#f4eee1', '#cbbdb4', '#28333d']], ['d-building-lit', false, true, ['#f7f2e7', '#eac48c', '#b87c3e']], ['d-tower', true, false, ['#cfd9dc', '#a1959d', '#3d5570']], ['d-tower-lit', true, true, ['#e6eae8', '#efc083', '#dda45e']]].map(([id, tower, lit, color]) => ({
+  id, source: 'detail', 'source-layer': 'building', type: 'fill-extrusion', minzoom: tower ? 11.5 : 12.2, filter: ['all', [lit ? '==' : '!=', ['get', 'w'], 1], tower ? ['>=', ['get', 'h'], TOWER] : ['all', ['<', ['get', 'h'], TOWER], ['>=', ['get', 'h'], ['step', ['zoom'], 24, 13, 15, 14, 9, 15, 0]]]], // low houses only close up: from afar they would speckle the lines
   hue: { 'fill-extrusion-color': color },
-  paint: { 'fill-extrusion-height': byZoom([[12, 0], [13, .5], [14, 1]], ['get', 'h']), 'fill-extrusion-base': byZoom([[12, 0], [13, .5], [14, 1]], ['coalesce', ['get', 'b'], 0]), 'fill-extrusion-opacity': byZoom([[12.2, 0], [12.9, .4], [14.3, .42], [15.3, .6]]), 'fill-extrusion-vertical-gradient': true },
+  paint: { 'fill-extrusion-height': byZoom(tower ? [[11.5, 0], [12.5, 1]] : [[12, 0], [13, .5], [14, 1]], ['get', 'h']), 'fill-extrusion-base': byZoom(tower ? [[11.5, 0], [12.5, 1]] : [[12, 0], [13, .5], [14, 1]], ['coalesce', ['get', 'b'], 0]), 'fill-extrusion-opacity': byZoom(tower ? [[11.5, 0], [12.5, .7], [14, .66], [15, .6]] : [[12.2, 0], [12.9, .4], [14.3, .42], [15.3, .6]]), 'fill-extrusion-vertical-gradient': true },
 }));
 const land = ['==', ['get', 'boat'], 0], sizes = byZoom(GAP.map(([z, g]) => [z, g / MARK]), ['get', 'size']);
 const railroads = [

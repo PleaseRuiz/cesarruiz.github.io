@@ -118,6 +118,8 @@ test('a card says which day and hour it shows, when that is not now', () => {
   const run = out(runsOn(sys.caltrain, NOON), NOON)[0], sub = today => String(trainCard(run, { t: NOON, replay: true, out: true, today }).sub);
   assert.match(says('caltrain', 'Palo Alto', NOON, { replay: true, today: '20261222' }), /^At 12:30 PM, the time on the map/); assert.match(says('caltrain', 'Palo Alto', NOON, { replay: true, today: '20261228' }), /^At 12:30 PM on Tue, Dec 22, the time on the map/); assert.doesNotMatch(says('caltrain', 'Palo Alto', NOON, { today: '20261222' }), /time on the map/);
   assert.match(sub('20261228'), /, on Tue, Dec 22$/); assert.doesNotMatch(sub('20261222'), /Dec/); assert.match(plainly(rideBar(run, NOON, ['12:30 PM', 'Dec 22, 60×'])), /12:30 PM ?, ?Dec 22, 60×/); assert.doesNotMatch(plainly(rideBar(run, NOON, '')), /Dec/);
+  const t = at('20261230', 0, 24), late = out(runsOn(sys.muni, t), t), young = late.find(r => r.D[0] >= at('20261230', 0)), old = late.find(r => r.D[0] < at('20261230', 0)), said = (r, o) => String(trainCard(r, { t, today: '20261230', out: true, ...o }).sub); // after midnight the timetable still counts to the day before
+  assert.ok(young.ymd === '20261229' && old); for (const r of [young, old]) assert.doesNotMatch(said(r, { replay: false }), /Dec/); assert.doesNotMatch(said(young, { replay: true }), /Dec/); assert.match(said(old, { replay: true }), /, on Tue, Dec 29$/);
 });
 
 test('a planned trip names the notices that matter to it, and no others', () => {
