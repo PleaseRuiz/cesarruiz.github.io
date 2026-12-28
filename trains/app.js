@@ -30,8 +30,10 @@ import { read, write } from './ui/link.js';
 const $ = id => document.getElementById(id), body = document.body, root = document.documentElement;
 const roomy = matchMedia('(min-width: 701px) and (min-height: 481px)'), beside = matchMedia('(min-width: 701px), (min-width: 560px) and (max-height: 480px)'), touch = matchMedia('(pointer: coarse)'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const framed = (() => { try { return self !== top; } catch { return true; } })();
-const saved = (() => { try { return JSON.parse(localStorage.getItem('trains')) || {}; } catch { return {}; } })(), kept = k => Array.isArray(saved[k]) ? saved[k] : [];
-const save = () => { try { localStorage.setItem('trains', JSON.stringify({ off: [...off], look, lately })); } catch { /* private window or preview: nothing is kept */ } };
+const stored = () => { try { return JSON.parse(localStorage.getItem('trains')) || {}; } catch { return {}; } }, saved = stored(), kept = k => Array.isArray(saved[k]) ? saved[k] : [];
+/** Keeps one setting. The others stay as they are now: the page may be open in a second tab. */
+const save = part => { try { localStorage.setItem('trains', JSON.stringify({ ...stored(), ...part })); } catch { /* private window or preview: nothing is kept */ } };
+try { if (!framed && location.search) history.replaceState(null, '', location.pathname + location.hash); } catch { /* it may stay */ } // social networks hang a tag on every address, to follow it around: not from here
 
 const clock = mapClock(), systems = new Map(), off = new Set(kept('off')), quiet = () => {};
 const loaded = () => SYSTEMS.map(s => systems.get(s.key)).filter(Boolean), shown = () => loaded().filter(s => !off.has(s.key)), keysOn = () => new Set(SYSTEMS.map(s => s.key).filter(k => !off.has(k)));
@@ -63,7 +65,7 @@ function plate() {
   $('amtraker').hidden = off.has('amtrak'); say($('dock-time'), say12(t)); say($('dock-live'), clock.live ? 'Live' : clock.speed === 1 ? '' : clock.speed ? `${clock.speed}×` : 'Paused');
 }
 function toggle(key) {
-  off.has(key) ? off.delete(key) : off.add(key); const on = !off.has(key); save(); feeds.want(key, on); scene.show(keysOn()); strip.show(shown()); muster(clock.now());
+  off.has(key) ? off.delete(key) : off.add(key); const on = !off.has(key); save({ off: [...off] }); feeds.want(key, on); scene.show(keysOn()); strip.show(shown()); muster(clock.now());
   const c = front(); if (!on && c?.kind === 'train' && c.run.sys.key === key) shut(); tick();
 }
 /** One plain line at the top, for the few things that need saying. */
@@ -81,8 +83,8 @@ const subject = c => c?.kind === 'train' ? trains.spot(c.run)?.p : c?.kind === '
 const nearby = (sys, i) => { const [r] = search(loaded(), sys.stations[i][0], { near: [sys.stations[i][1], sys.stations[i][2]], max: 20 }).filter(r => (r.sys === sys && r.i === i) || r.others.some(o => o.sys === sys && o.i === i)); return r ? [{ sys: r.sys, i: r.i }, ...r.others].filter(o => o.sys !== sys || o.i !== i) : []; };
 
 /** The stations opened last, for whoever comes back. Kept in this browser and nowhere else. */
-const recent = () => lately.flatMap(([k, id]) => { const sys = systems.get(k), i = sys ? sys.stations.findIndex(s => s[3] === id) : -1; return i < 0 ? [] : [{ sys, i, others: nearby(sys, i) }]; });
-function recall({ sys, i }) { const id = sys.stations[i][3]; lately = [[sys.key, id], ...lately.filter(([k, x]) => k !== sys.key || x !== id)].slice(0, 3); save(); }
+const recent = () => lately.flatMap(([k, id]) => { const sys = systems.get(k), i = sys ? sys.stations.findIndex(s => s[3] === id) : -1; return i < 0 ? [] : [{ sys, i, others: nearby(sys, i) }]; }).filter((c, n, all) => !all.slice(0, n).some(p => p.others.some(o => o.sys === c.sys && o.i === c.i))); // one place, two railroads: once is enough
+function recall({ sys, i, others }) { const here = [{ sys, i }, ...others].map(o => [o.sys.key, o.sys.stations[o.i][3]].join()); lately = [[sys.key, sys.stations[i][3]], ...lately.filter(l => !here.includes(l.join()))].slice(0, 3); save({ lately }); }
 
 const trip = tripPlanner({
   systems: loaded, now: () => ({ t: clock.now(), live: clock.live }), near: () => middle(), recent, here: !framed && navigator.geolocation ? go => locate(p => { if (front()?.kind === 'trip' && !ride.run) go({ at: p, name: 'Where you are' }); }) : null,
@@ -100,7 +102,7 @@ function draw(how = {}) {
 }
 /** Shows a card; the one before stays behind it. alone: a new start, nothing behind. */
 function open(c, { alone = false, fly = false } = {}) {
-  const keys = body.contains(document.activeElement) && document.activeElement !== body && !document.activeElement.closest('#map'), was = front(); wanted = '';
+  const keys = body.contains(document.activeElement) && document.activeElement !== body && !document.activeElement.closest('#map'), was = front(); wanted = ''; trip.rest();
   if (!cards.length) card.from = document.activeElement; if (c.kind === 'station') { c.others ||= nearby(c.sys, c.i); recall(c); }
   if (alone || (was?.kind === c.kind && c.kind !== 'station')) cards = cards.filter(x => !alone && x.kind !== c.kind); cards = [...cards.filter(x => !(x.kind === c.kind && x.run === c.run && x.i === c.i && x.sys === c.sys)), c].slice(-4);
   fold(); body.classList.add('carded'); draw({ fresh: true }); outline(); root.style.setProperty('--sheet', card.height + 'px');
@@ -113,21 +115,22 @@ function open(c, { alone = false, fly = false } = {}) {
 function outline() { const c = front(); scene.mark(c?.kind === 'station' ? { station: { sys: c.sys, i: c.i } } : c?.kind === 'trip' ? { journey: trip.journey } : {}); }
 function back() { cards.pop(); cards.length ? (draw({ fresh: true }), outline(), link(), card.name.focus({ preventScroll: true })) : shut(); }
 function shut() {
-  const inside = $('card').contains(document.activeElement); cards = []; card.hide(); body.classList.remove('carded'); outline(); link(); say($('said'), '');
+  const inside = $('card').contains(document.activeElement); trip.rest(); cards = []; card.hide(); body.classList.remove('carded'); outline(); link(); say($('said'), '');
   if (!inside) return; const { from } = card; if (from !== $('find') && from !== body && from?.isConnected && from.offsetParent) from.focus({ preventScroll: true }); else if (roomy.matches) $('find').focus({ preventScroll: true }); else $('dock').firstChild.focus({ preventScroll: true });
 }
 $('card').addEventListener('away', shut);
 
 // --- moving the map ------------------------------------------------------------------------------------------------------------
+const across = () => root.clientWidth, down = () => root.clientHeight; // the page's own size; innerWidth and innerHeight shrink on an iPhone when somebody enlarges the page
 const pads = () => roomy.matches ? { left: 386, right: 16, top: 16, bottom: 110 } : { left: 0, right: 0, top: 60, bottom: 66 };
 const middle = () => { const { map } = scene; return map && map.getZoom() > 10.5 ? map.getCenter().toArray() : null; };
 /** The part of the window no panel covers: [left, top, right, bottom]. */
-const free = () => { const p = pads(); const drawn = innerWidth <= 1040 && cards.length; /* the plate has drawn in its list */ return roomy.matches ? [drawn ? 16 : p.left, drawn ? 140 : p.top, innerWidth - (cards.length ? 404 : 16), innerHeight - p.bottom] : [0, p.top, innerWidth - (cards.length && beside.matches ? Math.min(400, innerWidth * .52) + 8 : 0), Math.max(p.top + 120, innerHeight - Math.max(cards.length ? 8 : p.bottom, card.height))]; };
+const free = () => { const p = pads(); const drawn = across() <= 1040 && cards.length; /* the plate has drawn in its list */ return roomy.matches ? [drawn ? 16 : p.left, drawn ? 140 : p.top, across() - (cards.length ? 404 : 16), down() - p.bottom] : [0, p.top, across() - (cards.length && beside.matches ? Math.min(400, across() * .52) + 8 : 0), Math.max(p.top + 120, down() - Math.max(cards.length ? 8 : p.bottom, card.height))]; };
 /** How far the middle of the free part lies from the middle the map aims at. */
-const aside = () => { const [l, t, r, b] = free(), p = scene.map.getPadding(); return [(l + r) / 2 - (p.left + innerWidth - p.right) / 2, (t + b) / 2 - (p.top + innerHeight - p.bottom) / 2]; };
+const aside = () => { const [l, t, r, b] = free(), p = scene.map.getPadding(); return [(l + r) / 2 - (p.left + across() - p.right) / 2, (t + b) / 2 - (p.top + down() - p.bottom) / 2]; };
 function flyTo(p, zoom) { const { map } = scene; if (map && p) map.flyTo({ center: p, zoom: Math.max(zoom, Math.min(map.getZoom(), 16)), pitch: Math.max(map.getPitch(), 50), offset: aside(), duration: still ? 0 : 2200, essential: true }); }
 /** Flies to what a card is about. */
-function visit(c) { if (c.kind !== 'trip') flyTo(subject(c), c.kind === 'train' ? 14.6 : 13.6); else if (trip.journey) seeTrip(trip.journey); }
+function visit(c) { if (c.kind === 'train' && !trains.spot(c.run)) trains.frame(clock.now(), { picked: c.run }); /* its railroad has only just come: it has no place before its first picture */ if (c.kind !== 'trip') flyTo(subject(c), c.kind === 'train' ? 14.6 : 13.6); else if (trip.journey) seeTrip(trip.journey); }
 /** Slides the map over if a panel hides what the card is about. */
 function reveal() {
   const { map } = scene, p = subject(front()); if (!map || !p || ride.run) return; const q = map.project(p), [l, t, r, b] = free();
@@ -135,7 +138,7 @@ function reveal() {
 }
 function seeTrip(j) {
   const points = j.legs.flatMap(l => l.kind === 'walk' ? [l.from.p, l.to.p] : Array.from({ length: 13 }, (_, n) => along(l.run.track, l.run.pat.d[l.from] + n / 12 * (l.run.pat.d[l.to] - l.run.pat.d[l.from])).p));
-  if (points.length) { const [l, t, r, b] = free(); scene.see(points, { padding: { left: l, top: t, right: innerWidth - r + (roomy.matches ? 110 : 20), bottom: innerHeight - b + 24 }, duration: 1600 }); }
+  if (points.length) { const [l, t, r, b] = free(); scene.see(points, { padding: { left: l, top: t, right: across() - r + (roomy.matches ? 110 : 20), bottom: down() - b + 24 }, duration: 1600 }); }
 }
 function locate(found) {
   word('Asking where you are.', 20);
@@ -170,7 +173,7 @@ const press = {
   scenic() { if (!scene.map) return word(bare); const run = scenic(runs, trains.spot, clock.now(), press.last, root.dataset.look === 'night'); if (!run) return word('No train to ride right now.'); press.last = run; fold(); board(run); }, last: null,
   about() { about($('about'), { systems, feeds, t: clock.real(), look }); $('about').showModal(); $('about').querySelector('.text').scrollTop = 0; }, unabout: () => $('about').close(),
   station: d => open({ kind: 'station', ...at(d) }), run: d => { const run = runBy(d.key); if (run) open({ kind: 'train', run }); },
-  ride: () => scene.map ? board(front().run) : word(bare), alight, zoom() { if (!scene.map) return word(bare); const { run } = front(); if (off.has(run.sys.key)) toggle(run.sys.key); flyTo(subject({ kind: 'train', run }), 14.6); },
+  ride: () => scene.map ? board(front().run) : word(bare), alight, zoom() { if (!scene.map) return word(bare); const { run } = front(); if (off.has(run.sys.key)) toggle(run.sys.key); visit({ kind: 'train', run }); },
   from(d) { open({ kind: 'trip' }); trip.set('from', at(d)); }, to(d) { open({ kind: 'trip' }); trip.set('to', at(d)); }, swap: () => trip.swap(), way: d => trip.choose(+d.n),
   search() { fold(); body.classList.add('searching'); $('plate').classList.add('searching'); find.start(); }, lines() { fold(); body.classList.add('open'); $('plate').classList.add('open'); plate(); $('lines').querySelector('button').focus({ preventScroll: true }); },
   day() { fold(); if (cards.length) shut(); body.classList.add('strip'); strip.tick(clock.now()); $('day').querySelector('.ribbon').focus({ preventScroll: true }); }, fold: leave,
@@ -203,29 +206,32 @@ addEventListener('keydown', e => {
   else if (e.key === '/' && !typing && !run && !e.ctrlKey && !e.metaKey) { e.preventDefault(); press.search(); }
   else if (run && !typing && (e.key === '+' || e.key === '=' || e.key === '-')) ride.closer(e.key === '-' ? 1 / 1.3 : 1.3);
 });
-$('about').addEventListener('change', e => { if (e.target.name === 'look') { look = e.target.value; save(); light(clock.now()); } });
+$('about').addEventListener('change', e => { if (e.target.name === 'look') { look = e.target.value; save({ look }); light(clock.now()); } });
 $('about').addEventListener('click', e => { if (e.target === $('about')) $('about').close(); });
 
 // --- links -----------------------------------------------------------------------------------------------------------------------
-const address = () => { const c = front(); return write(c?.kind === 'trip' ? { kind: 'trip', ...trip.asked } : c, loaded()); };
+/** What leads back to the shown card. given: to somebody else, for whom 'now' would be another time and other trains. The same goes for 'now' on a map that shows another hour. */
+const address = (given = !clock.live) => { const c = front(), j = trip.journey; if (c?.kind !== 'trip') return write(c); const { from, to, when, at } = trip.asked; return write({ kind: 'trip', from, to, ...(given && when === 'now' && j?.legs.length ? { when: 'leave', at: Math.floor(j.dep / 60) * 60 } : { when, at }) }); };
 /** The address bar follows the card, so that a reload, a bookmark or a copied address leads back to it. */
 function link() { try { const hash = address(); if (hash !== location.hash) history.replaceState(null, '', hash || location.pathname + location.search); } catch { /* a preview frame may not allow it */ } }
 /** Sends the card's address on: phones have their own way of asking to whom, elsewhere it is copied. */
 async function share() {
-  const c = front(), url = location.href.split('#')[0] + address(), what = c.kind === 'train' ? called(c.run) : c.kind === 'trip' ? trip.name : c.sys.stations[c.i][0];
+  const c = front(), url = location.origin + location.pathname + address(true), what = c.kind === 'train' ? called(c.run) : c.kind === 'trip' ? trip.name : c.sys.stations[c.i][0];
   try { if (touch.matches && navigator.share) return await navigator.share({ title: what, url }); await navigator.clipboard.writeText(url); word(`A link to this ${c.kind} is copied. Paste it wherever you like.`); }
   catch (e) { if (e.name !== 'AbortError') word('This browser does not let the page copy. The address at the top of the window leads here: copy that.', 15); }
 }
 let wanted = location.hash;
 /** Opens what the address names, once its railroads have arrived. */
 function follow() {
-  const l = wanted && read(wanted, loaded()); if (!l) return; wanted = '';
+  const l = wanted && read(wanted, loaded()); if (!l) return; wanted = ''; if (ride.run) alight();
   if (l.kind === 'station') return open(l, { alone: true, fly: true });
   if (l.kind === 'trip') { if (l.at < clock.real() - 1800) l.when = 'now'; open({ kind: 'trip' }, { alone: true }); return trip.start(l); }
-  const run = runBy(l.key); if (run && clock.real() < over(run) + 600) return open({ kind: 'train', run }, { alone: true, fly: true });
+  const run = runBy(l.key); if (run && clock.real() < over(run) + 600) { if (off.has(run.sys.key)) toggle(run.sys.key); return open({ kind: 'train', run }, { alone: true, fly: true }); }
   link(); word(run ? 'The train in this link has arrived.' : 'The train in this link is not in the timetable any more.');
 }
-addEventListener('hashchange', () => { wanted = location.hash; follow(); });
+/** Says so when an address leads nowhere although everything is here. */
+function nowhere() { if (!ready || lost.size || !/^#(station|train|trip)-/.test(wanted)) return; wanted = ''; link(); word('This link leads to nothing on this map.'); }
+addEventListener('hashchange', () => { wanted = location.hash; follow(); nowhere(); });
 
 // --- day and night -------------------------------------------------------------------------------------------------------------
 let dark = null, aim = 0, dimmed = 0; // 0 by day, 1 at night: as painted, and as it should be
@@ -279,9 +285,9 @@ async function stage() {
   sights = landmarksLayer({ map, height: scene.height }); const height = p => Math.max(scene.height(p), sights.deck(p)); // trains cross on the bridges, not on the water below
   trains = trainsLayer({ map, bundle, height, still });
   const put = () => { for (const [layer, slot] of [[sights.layer, scene.slots.landmarks], [trains.layer, scene.slots.trains]]) if (!map.getLayer(layer.id)) map.addLayer(layer, slot); };
-  put(); let away = 0;
-  map.on('webglcontextlost', () => { $('map').classList.add('away'); away = setTimeout(() => word('The map has stopped. Reload the page to see it again.', 3600), 8000); });
-  map.on('webglcontextrestored', () => { clearTimeout(away); map.once('style.load', () => { $('map').classList.remove('away'); put(); scene.again(); outline(); }); });
+  put(); let away = 0; const stopped = 'The map has stopped. Reload the page to see it again.';
+  map.on('webglcontextlost', () => { $('map').classList.add('away'); away = setTimeout(() => word(stopped, 3600), 8000); });
+  map.on('webglcontextrestored', () => { clearTimeout(away); map.once('style.load', () => { $('map').classList.remove('away'); if ($('word').textContent === stopped) $('word').hidden = true; put(); scene.again(); outline(); }); });
   ride = rider({ map, spot: run => trains.spot(run), height, still, dragged: alight, done: alight });
   home(0); if (off.size) scene.show(keysOn()); scene.draw(bundle, loaded()); paint(dark); due = 0;
   if (cards.length) { outline(); setTimeout(() => { if (cards.length && !ride.run) visit(front()); }, 100); } // opened before there was a map
@@ -289,6 +295,11 @@ async function stage() {
     const run = trains.hit(e.point, touch.matches ? 18 : 10), s = !run && scene.hit(e.point), far = !run && !s && trains.hit(e.point, 26); find.close(); if (ride.run) return; fold();
     if (run || far) open({ kind: 'train', run: run || far }, { alone: true }); else if (s) open({ kind: 'station', ...s }, { alone: true }); else if (cards.length && front().kind !== 'trip') shut();
   });
+  // Two fingers on a Mac's trackpad: Safari tells of them in its own way, and would enlarge the whole page.
+  let pinch = 1; for (const kind of ['gesturestart', 'gesturechange']) $('map').addEventListener(kind, e => {
+    if (touch.matches) return; e.preventDefault(); const by = kind === 'gesturestart' ? 1 : e.scale / pinch; pinch = kind === 'gesturestart' ? 1 : e.scale; if (by === 1) return; body.classList.add('used');
+    if (ride.run) ride.closer(by); else map.easeTo({ zoom: map.getZoom() + Math.log2(by), around: map.unproject([e.clientX, e.clientY]), duration: 0 });
+  }, { passive: false });
   const over = e => { if (touch.matches || ride.run || e.originalEvent.buttons) { $('tip').hidden = true; return; } const run = trains.hit(e.point, 10), s = !run && scene.hit(e.point), text = run ? called(run) : s ? s.sys.stations[s.i][0] : ''; $('tip').hidden = !text; map.getCanvas().style.cursor = text ? 'pointer' : ''; if (text) { say($('tip'), text); $('tip').style.transform = `translate(${Math.min(e.point.x + 14, innerWidth - $('tip').offsetWidth - 8)}px, ${e.point.y + 16}px)`; } };
   map.on('mousemove', over); map.on('mouseout', () => { $('tip').hidden = true; }); map.on('moveend', strayed); map.on('dragstart', () => body.classList.add('used')); map.on('zoomstart', e => { if (e.originalEvent) body.classList.add('used'); });
   const appear = () => $('map').classList.add('ready'); map.once('load', appear); setTimeout(appear, 1500);
@@ -316,7 +327,7 @@ async function begin() {
   const most = secs => new Promise(r => setTimeout(r, secs * 1000)), first = load(SYSTEMS.filter(s => s.core));
   const map = stage().catch(e => { console.error(e); without(window.maplibregl ? 'The map needs WebGL, which this browser does not offer. The station boards work: search for a station.' : 'The map did not load. Reload the page to try again. The station boards work without it.'); });
   await Promise.race([Promise.all([first, map]), most(10)]); await pause(); // the first picture has the connection to itself, for a while
-  await load(SYSTEMS.filter(s => !s.core)); await first; ready = true;
+  await load(SYSTEMS.filter(s => !s.core)); await first; ready = true; nowhere();
   if (location.protocol === 'https:' && !framed && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => setTimeout(() => r.active?.postMessage([location.pathname, ...performance.getEntriesByType('resource').map(e => e.name)].map(u => new URL(u, location).href)), 4000)).catch(quiet);
 }
 let keyed = false; // the keyboard was used last, not a finger or the mouse
@@ -324,13 +335,13 @@ addEventListener('keydown', () => { keyed = true; }, true); addEventListener('po
 /** An on-screen keyboard covers the page without telling it; and while someone has enlarged the whole page, fingers on the map move the page, or there would be no way back. */
 function viewed() {
   const { scale, height, offsetTop } = visualViewport, plain = scale < 1.02; body.classList.toggle('enlarged', !plain);
-  root.style.setProperty('--keys', `${plain ? Math.max(0, Math.round(innerHeight - height - offsetTop)) : 0}px`); root.style.setProperty('--pan', `${plain ? Math.round(offsetTop) : 0}px`); card.fit();
+  root.style.setProperty('--keys', `${plain ? Math.max(0, Math.round(down() - height - offsetTop)) : 0}px`); root.style.setProperty('--pan', `${plain ? Math.round(offsetTop) : 0}px`); card.fit();
 }
 if (window.visualViewport) for (const e of ['resize', 'scroll']) visualViewport.addEventListener(e, viewed);
 roomy.addEventListener('change', () => { furnish(); fold(); card.fit(); scene.map?.setPadding(pads()); }); touch.addEventListener('change', furnish);
-let sized = 0, across = innerWidth;
+let sized = 0, breadth = across();
 addEventListener('resize', () => {
-  card.fit(); strip.tick(clock.now()); if (innerWidth === across) return; across = innerWidth; clearTimeout(sized); // not for a keyboard or an address bar, which only change the height
+  card.fit(); strip.tick(clock.now()); if (across() === breadth) return; breadth = across(); clearTimeout(sized); // not for a keyboard or an address bar, which only change the height
   sized = setTimeout(() => { const c = front(); if (c && !ride.run) c.kind === 'trip' ? visit(c) : reveal(); }, 350); // a phone turned on its side: what the card is about comes out from under it
 });
 let paused = 0; // a replay does not run on where nobody sees it

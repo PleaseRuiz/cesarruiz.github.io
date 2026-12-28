@@ -17,7 +17,7 @@ function models() {
   const sites = [], solid = [[], [], []], clear = [[], []], lamps = []; // solid: always drawn; piers and beams, not from afar; small parts, not on weak phones either
   let room = 1 << 15, data = new ArrayBuffer(room * STRIDE), f = new Float32Array(data), b = new Uint8Array(data), n = 0, now = 0, k = 1, ox = 0, oy = 0;
 
-  /** Starts a new model with its own origin. from: the zoom at which it appears; ground: it stands on the terrain, whatever its height; tall, reach: its size, to skip it when out of view. */
+  /** Starts a new model with its own origin. from: the zoom at which it appears; ground: it stands on the terrain, whatever its height; beyond: only seen past the end of the drawn ground; tall, reach: its size, to skip it when out of view. */
   const site = (name, lng, lat, o = {}) => { now = sites.length; k = Math.cos(lat * Math.PI / 180); ox = east(lng); oy = north(lat); sites.push({ name, p: [lng, lat], x: ox, y: oy, k, from: 0, ground: false, tall: 100, reach: 100, ...o }); };
   const frame = () => { const x = ox, y = oy, c = k; return ([lng, lat]) => [(east(lng) - x) * c, (north(lat) - y) * c]; };
 
@@ -339,9 +339,26 @@ function models() {
     }
   }
 
+  // --- the tall buildings of three downtowns, as plain boxes on their hills. They show only from so far away that the streets under them are no longer drawn
+  // (`beyond`). Middle east and north, width, depth, turn, height, from the buildings in scenery/detail.
+  for (const [name, lng, lat, text] of [
+    ['San Francisco', -122.3995, 37.7905, '369,-82,36,40,45,243,-377,178,79,64,76,237,291,-10,48,33,45,196,646,-527,33,21,47,213,433,-305,34,39,46,195,135,263,55,57,39,180,199,1,52,38,44,182,460,-14,20,43,45,180,-77,-106,46,29,44,178,-12,444,73,10,8,170,-200,-81,50,50,9,178,438,311,53,35,44,168,-156,-9,38,33,9,174,59,144,55,44,9,170,30,1,58,49,45,169,656,-453,32,24,49,183,-278,-191,33,36,8,168,107,23,42,36,45,159,-292,-495,37,37,44,167,181,399,62,32,9,156,119,79,61,39,45,155,330,142,59,43,46,151,-338,-146,56,38,10,162,-66,237,19,19,53,150,-106,230,19,18,53,150,-316,12,27,23,11,161,-1009,-569,42,21,11,170,207,81,47,37,45,146,185,160,48,39,45,146,83,-218,47,45,44,149,-161,-461,25,33,45,152,44,235,39,33,9,142,290,535,12,63,9,141,-503,264,39,39,8,164,204,305,43,44,9,137,392,80,49,36,47,135,-432,-583,111,76,44,144,169,-135,36,31,44,136,389,-363,28,36,45,145,588,-387,27,35,45,147,652,-374,33,28,45,145,444,147,35,42,45,130,779,-119,35,35,45,131,504,-514,31,45,45,153,84,500,76,13,9,127,190,518,76,11,9,127,245,41,38,40,45,126,699,-45,41,48,45,128,-316,-427,62,19,0,136,2,-191,38,55,46,129,-284,102,19,33,9,131,-219,-421,19,48,43,133,-1599,-1489,79,24,9,141,-113,-141,42,41,45,129,-837,-625,56,86,8,138,-85,374,41,36,9,120,-460,205,38,34,9,139,-1733,-1533,30,47,9,137,22,570,65,34,9,118,-1664,-1867,51,38,45,131,-433,-468,61,46,42,129,641,-201,39,37,50,121,-867,-312,84,26,10,148,122,201,62,33,44,115,713,-125,36,35,45,117,-35,112,27,27,8,114,408,-58,57,40,46,114,118,-180,29,46,45,115,-276,343,43,29,9,115,-1274,-1046,24,23,9,129,-1616,-1673,50,51,45,125,-415,519,39,64,9,118'],
+    ['Oakland', -122.2695, 37.8065, '474,387,57,41,79,116,-38,-340,52,24,64,125,100,196,59,28,63,114,4,-19,46,21,63,116,386,130,60,36,64,105,-599,-257,30,28,63,113,478,255,127,29,45,102,-299,-405,62,41,62,113,373,-57,46,46,63,98,-452,-146,34,34,64,103,-485,-212,34,34,63,103,-248,-337,45,46,20,104,-354,-4,78,34,62,101,977,-862,62,24,57,89,-273,-131,59,49,64,99,29,-68,46,87,63,95,-120,-373,17,12,63,96,-115,-289,70,28,63,94,1205,147,33,25,27,77,308,423,82,29,79,83'],
+    ['San Jose', -121.8895, 37.3345, '229,425,44,41,32,88,184,422,42,44,30,88,-185,-422,83,69,31,92,200,45,32,33,32,86,43,-815,67,35,30,81,218,-488,67,18,38,85,-59,168,40,20,30,81,372,382,21,14,30,77'],
+  ]) {
+    site(name + ' skyline', lng, lat, { ground: true, tall: 250, reach: 950, from: 12, beyond: true }); const v = text.split(',').map(Number), walls = ['#d9d4c7', '#c3cdd3', '#cfc6b8', '#b7c3cb'].map(c => paint(c, .5, .8, GLASS));
+    for (let i = 0; i < v.length; i += 6) stack(box(v[i + 2], v[i + 3]), [[-30, 1], [v[i + 5], 1]], walls[(v[i + 2] + v[i + 5]) % 4], { x: v[i], y: v[i + 1], turn: v[i + 4] * Math.PI / 180 });
+  }
+
   const total = [...solid, ...clear].reduce((a, l) => a + l.length, 0), index = new Uint32Array(total), starts = []; let at = 0; for (const l of [...solid, ...clear]) { starts.push(at); for (const i of l) index[at++] = i; } starts.push(at);
   const light = new ArrayBuffer(lamps.length * 28), lf = new Float32Array(light), lb = new Uint8Array(light); lamps.sort((a, c) => c[7] - a[7]).forEach((l, i) => { lf.set(l.slice(0, 5), i * 7); lb.set([...l[5], 255, l[6], 0, 0, 0], i * 28 + 20); });
   return { sites, rail, index, starts, points: new Uint8Array(data, 0, n * STRIDE), light, lamps: lamps.length, wet: lamps.filter(l => l[7]).length };
+}
+
+/** Where the drawn ground ends: MapLibre stops it short of the horizon. [how deep in the view that is, whether it is in the picture: 0 to 1] What lies beyond would hang in the sky. */
+export function brink(map, { projectionMatrix: p }) {
+  const { fov, height, centerOffset } = map.transform, look = map.getPitch() * Math.PI / 180, edge = look + Math.atan(Math.min(.85 / Math.tan(look), Math.tan(1.5577 - look)));
+  return [p[14] / (1 + p[10]), smooth(edge - .03, edge, look + fov * Math.PI / 180 * (.5 + centerOffset.y / height))];
 }
 
 // --- the layer ---------------------------------------------------------------------------------------------------------------
@@ -370,21 +387,22 @@ export function landmarksLayer({ map, height }) {
     for (let r = 0; r < 4; r++) { d[r] = a[r] * k; d[4 + r] = -a[4 + r] * k; d[8 + r] = a[8 + r] * k; d[12 + r] = a[r] * x + a[4 + r] * y + a[12 + r]; } m.set(d);
     for (let i = 0; i < 4; i++) for (const [j, row, sign] of [[0, 0, 1], [4, 0, -1], [8, 1, 1], [12, 1, -1], [16, 0, 0]]) planes[j + i] = d[4 * i + 3] + sign * d[4 * i + row];
     if (dirty && performance.now() - sampled > 400) { dirty = false; sampled = performance.now(); for (const s of sites) if (s.ground) s.base = height(s.p) || 0; } else if (dirty && map.loaded()) map.triggerRepaint();
+    const [end, haze] = brink(map, args);
     let any = false; items.fill(0);
     sites.forEach((s, i) => { // which are in view and large enough to see
       const e = (s.x - cx) / stretch, n = (s.y - cy) / stretch, tall = s.tall * up / (s.ground ? steep() : 1), z = s.base + tall / 2, reach = Math.hypot(s.reach, tall / 2) + 60, w = Math.max(planes[16] * e + planes[17] * n + planes[18] * z + planes[19] + reach * Math.hypot(planes[16], planes[17], planes[18]) , 1e-9);
-      if (zoom < s.from || Math.max(tall, s.reach) / px * d[15] / w < 2) return;
+      if (zoom < s.from || Math.max(tall, s.reach) / px * d[15] / w < 2 || (s.beyond && (!haze || w < .7 * end))) return;
       for (let j = 0; j < 20; j += 4) if (planes[j] * e + planes[j + 1] * n + planes[j + 2] * z + planes[j + 3] < -reach * Math.hypot(planes[j], planes[j + 1], planes[j + 2])) return;
-      any = true; items.set([e, n, s.base, (s.ground ? -1 : 1) / stretch / s.k], i * 4);
+      any = true; items.set([e, n, s.base + (s.beyond ? 4096 : 0), (s.ground ? -1 : 1) / stretch / s.k], i * 4);
     });
     if (!any) return; if (!kit) { gl = context; build(); }
-    const near = px < 30, { starts } = made, far = [-args.projectionMatrix[10], args.projectionMatrix[14], args.nearZ * 1.02];
-    const use = ({ p, u }) => { gl.useProgram(p); gl.uniformMatrix4fv(u.uM, false, m); gl.uniform3fv(u.uDepth, far); gl.uniform4f(u.uSee, px, d[15], up, mood); gl.uniform4fv(u.uItem, items); gl.uniform1f(u.uSteep, steep()); return u; };
+    const near = px < 30, { starts } = made, far = [-args.projectionMatrix[10], args.projectionMatrix[14], args.nearZ * 1.02, haze], from = [...eye(), map.getPixelRatio()];
+    const use = ({ p, u }) => { gl.useProgram(p); gl.uniformMatrix4fv(u.uM, false, m); gl.uniform4fv(u.uDepth, far); gl.uniform4fv(u.uEye, from); gl.uniform4f(u.uSee, px, d[15], up, mood); gl.uniform4fv(u.uItem, items); gl.uniform1f(u.uSteep, steep()); return u; };
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     use(kit.body); gl.bindVertexArray(kit.solid.vao); gl.drawElements(gl.TRIANGLES, starts[near ? full ? 3 : 2 : 1], gl.UNSIGNED_INT, 0);
     gl.depthMask(false); gl.drawElements(gl.TRIANGLES, starts[near && full ? 5 : 4] - starts[3], gl.UNSIGNED_INT, starts[3] * 4);
     if (mood > .02) {
-      const u = use(kit.lamp); gl.bindVertexArray(kit.light.vao); gl.uniform4f(u.uEye, ...eye(), map.getPixelRatio()); gl.uniform1i(u.uWet, 0); gl.drawArrays(gl.POINTS, 0, made.lamps);
+      const u = use(kit.lamp); gl.bindVertexArray(kit.light.vao); gl.uniform1i(u.uWet, 0); gl.drawArrays(gl.POINTS, 0, made.lamps);
       if (full && zoom > 10) { gl.uniform1i(u.uWet, 1); gl.drawArrays(gl.POINTS, 0, made.wet); }
     }
     gl.depthMask(true); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -408,16 +426,24 @@ export function landmarksLayer({ map, height }) {
 }
 
 // --- shaders -----------------------------------------------------------------------------------------------------------------
-// Metres from the middle of the view: x east, y north, z up. uSee: metres in a pixel, the view's depth at its middle, how much heights are stretched, night.
+// Metres from the middle of the view: x east, y north, z up. uSee: metres in a pixel, the view's depth at its middle, how much heights are stretched, night. uEye: where the camera is.
 const HEAD = `#version 300 es
 precision highp float; precision highp int;
-uniform mat4 uM; uniform vec3 uDepth; uniform vec4 uSee; uniform float uSteep; uniform vec4 uItem[${SITES}]; // uItem: a model's place east, north, its ground, its scale (0: not drawn, less: not as steep as the terrain)
+uniform mat4 uM; uniform vec4 uDepth; uniform vec4 uSee; uniform vec4 uEye; uniform float uSteep; uniform vec4 uItem[${SITES}]; // uItem: a model's place east, north, its ground (4096 more: only seen past the end of the drawn ground), its scale (0: not drawn, less: not as steep as the terrain)
 `;
 const NEAR = `
-// Draws as if a little nearer to the eye, so that a low deck does not flicker against the water.
-vec4 seen(vec3 p, float nearer) { vec4 c = uM * vec4(p, 1.); float w = clamp(c.w - nearer / uSee.x, uDepth.z, .99 * uDepth.y / (1. - uDepth.x)); if (c.w > uDepth.z) c.z = (uDepth.x * w + uDepth.y) / w * c.w; return c; }
-// 1 near, 0 where the drawn ground ends: a bridge beyond it must not hang in the sky.
-float near(float w) { return 1. - smoothstep(.70, .95, w * (1. - uDepth.x) / uDepth.y); }
+// Draws as if a little nearer to the eye, so that a low deck does not flicker against the water. What lies past the last ground drawn is squeezed into the little depth that is left, in its order.
+vec4 seen(vec3 p, float nearer) {
+  vec4 c = uM * vec4(p, 1.); float end = uDepth.y / (1. - uDepth.x), w = max(c.w - nearer / uSee.x, uDepth.z); if (w > .97 * end) w = end * (.999 - .029 * exp((.97 - w / end) / 4.));
+  if (c.w > uDepth.z) c.z = (uDepth.x * w + uDepth.y) / w * c.w; return c;
+}
+// How far past the end of the drawn ground: 0 before it, 1 behind it. Nothing ends where the ground fills the picture (uDepth.w 0).
+float past(float w) { return uDepth.w * smoothstep(.70, .95, w * (1. - uDepth.x) / uDepth.y); }
+// What stands there would hang in the sky. So it rises from the haze: nothing of its foot, nothing at the edge of the ground, all of it above the horizon, and paler the farther away it is.
+float haze(vec3 p, float foot0) {
+  float end = uDepth.y / (1. - uDepth.x), foot = uM[0][3] * uEye.x + uM[1][3] * uEye.y + uM[3][3], down = (1. - p.z / uEye.z) * (end - foot) / max(uM[0][3] * p.x + uM[1][3] * p.y + uM[3][3] - foot, 1.); // down: 1 at the edge of the ground, 0 at the horizon
+  float far = distance(p.xy, uEye.xy); return (.1 + .85 * exp(-far / 13000.)) * (1. - smoothstep(.05, .95, down)) * smoothstep(0., 45. + .003 * far, p.z - foot0);
+}
 float pixel(vec3 p) { return uSee.x * max(uM[0][3] * p.x + uM[1][3] * p.y + uM[2][3] * p.z + uM[3][3], 0.) / uSee.y; }
 `;
 const BODY_V = HEAD + NEAR + `
@@ -425,10 +451,12 @@ layout(location=0) in vec3 aAt; layout(location=1) in vec3 aOff; layout(location
 flat out int vKind; out vec4 vColor; out vec4 vNormal; out vec3 vPlace; out float vThin; out float vNear;
 void main() {
   vec4 item = uItem[int(aHow.x)]; if (item.w == 0.) { gl_Position = vec4(0., 0., 2., 1.); return; }
+  float only = step(2000., item.z); item.z -= 4096. * only;
   vKind = int(aHow.y); vColor = aColor; vNormal = aNormal; vPlace = aAt + aOff;
   float rise = item.w < 0. ? uSee.z / uSteep : uSee.z; vec3 c = vec3(item.xy + aAt.xy * abs(item.w), item.z + aAt.z * rise); float px = pixel(c), least = aHow.z / 100. * (1. + .6 * smoothstep(20., 60., uSee.x)), s = max(1., (vKind == ${ROPE} ? .55 : least) * px / aHalf); // thin parts never get thinner than a set part of a pixel
   vThin = vKind == ${ROPE} ? min(1., 1.6 / s) * smoothstep(1.2, 4., least * 40. / px) : px;
-  gl_Position = seen(c + aOff * vec3(s, s, max(s, rise)), px * 1.5); vNear = near(gl_Position.w);
+  c += aOff * vec3(s, s, max(s, rise)); gl_Position = seen(c, px * 1.5); float gone = past(gl_Position.w); vNear = vKind == ${SHADE} || vKind == ${GLOW} ? 1. - gone : mix(1. - only, haze(c, item.z), gone);
+  if (gone > 0. && vKind != ${ROPE} && dot(aNormal.xyz, uEye.xyz - vec3(item.xy, c.z)) < 0.) gl_Position = vec4(0., 0., 2., 1.); // or the far walls would show through the near ones
 }`;
 const BODY_F = HEAD + `
 flat in int vKind; in vec4 vColor; in vec4 vNormal; in vec3 vPlace; in float vThin; in float vNear; out vec4 color;
@@ -448,13 +476,14 @@ void main() {
   float a = vKind == ${ROPE} ? vThin * .8 : 1.; a *= vNear; color = vec4(c * a, a);
 }`;
 const LAMP_V = HEAD + NEAR + `
-layout(location=0) in vec3 aAt; layout(location=1) in vec2 aSize; layout(location=2) in vec4 aColor; layout(location=3) in vec4 aHow; uniform vec4 uEye; uniform int uWet; flat out vec4 vLight;
+layout(location=0) in vec3 aAt; layout(location=1) in vec2 aSize; layout(location=2) in vec4 aColor; layout(location=3) in vec4 aHow; uniform int uWet; flat out vec4 vLight;
 void main() {
   vec4 item = uItem[int(aHow.x)]; gl_Position = vec4(0., 0., 2., 1.); gl_PointSize = 1.; if (item.w == 0.) return;
   float rise = item.w < 0. ? uSee.z / uSteep : uSee.z; vec3 c = vec3(item.xy + aAt.xy * abs(item.w), item.z + aAt.z * rise); float power = 1.;
+  float gone = past(uM[0][3] * c.x + uM[1][3] * c.y + uM[2][3] * c.z + uM[3][3]);
   if (uWet == 1) { c.z = -c.z; vec3 way = c - uEye.xyz; c = uEye.xyz + way * (uEye.z / (uEye.z - c.z)); c.z = 1.; power = .5 * (1. - .8 * abs(normalize(way).z)); } // the spot on the water where the eye sees the lamp's mirror image
   float px = pixel(c), size = max(aSize.x / px, 3.4), crowd = min(1., aSize.y / px / 5.); // from afar a row of lamps melts into a line of even brightness
-  gl_PointSize = min(size * (uWet == 1 ? 3.4 : 1.), 60.) * uEye.w; vLight = vec4(aColor.rgb, power * mix(crowd, 1., .12) * mix(.8, 1., smoothstep(3.4, 8., size)) * uSee.w); gl_Position = seen(c, px * 3. + 4.); vLight.a *= near(gl_Position.w);
+  gl_PointSize = min(size * (uWet == 1 ? 3.4 : 1.), 60.) * uEye.w; vLight = vec4(aColor.rgb, power * mix(crowd, 1., .12) * mix(.8, 1., smoothstep(3.4, 8., size)) * uSee.w); gl_Position = seen(c, px * 3. + 4.); vLight.a *= uWet == 1 ? 1. - gone : mix(1., haze(c, item.z), gone);
 }`;
 const LAMP_F = HEAD + `
 flat in vec4 vLight; uniform int uWet; out vec4 color;

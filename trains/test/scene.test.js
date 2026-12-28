@@ -1,7 +1,7 @@
 // What the map is given to draw: station markers while the timetables come in one by one, and buildings around the landmarks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { bundles } from '../lib/bundles.js';
 import { stations, markers } from '../map/network.js';
 import { packs } from '../map/packs.js';
@@ -15,6 +15,11 @@ test('every station gets its marker, however the timetables come in', () => {
   for (const keys of [['bart'], ['bart', 'smart', 'vta'], list.map(s => s.key)]) { const some = list.filter(s => keys.includes(s.key)); sides = bundles(some); marks(some); }
   const now = marks(list), fresh = all(); sides = bundles(fresh); const right = marks(fresh); assert.equal(now.size, right.size); for (const [k, v] of right) assert.equal(now.get(k), v, k);
   for (const s of list) assert.ok([...right.keys()].some(k => k.startsWith(s.key + '/')), s.key);
+});
+
+test('every file of map pictures is there, and none that the map does not know', () => {
+  const home = new URL('../scenery/', import.meta.url), index = JSON.parse(readFileSync(new URL('index.json', home))), named = [...new Set(Object.values(index).flatMap(s => Object.values(s.packs).map(([file]) => file)))]; // a small one can hold several regions
+  assert.deepEqual(readdirSync(home, { recursive: true }).filter(f => f.endsWith('.pack')).sort(), named.sort()); assert.ok(named.length > 100);
 });
 
 /** The layers of a vector tile: name, bytes, and each feature's bytes and polygons (outer ring first). */

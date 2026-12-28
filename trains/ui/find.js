@@ -14,14 +14,16 @@ export function finder({ input, list, options, opened = () => {}, closed = () =>
     fill(list, found.length ? found.map((f, n) => html`<li role="option" id="${list.id}-${n}" data-n="${n}" class="${f.apart ? 'apart' : ''}">${f.body}</li>`) : html`<li class="none">No station by that name.</li>`); tell(found.length ? '' : 'No station by that name.'); point();
   };
   const point = () => { for (const li of list.children) mark(li, 'aria-selected', +li.dataset.n === at); if (at < 0) input.removeAttribute('aria-activedescendant'); else { mark(input, 'aria-activedescendant', `${list.id}-${at}`); list.children[at]?.scrollIntoView({ block: 'nearest' }); } };
-  const set = on => { if (on === open) return; open = on; list.hidden = !on; mark(input, 'aria-expanded', on); on ? opened() : closed(); };
+  // On a phone the keyboard can be put away, to see the whole list. That takes the focus from the field, and must not close the list; a tap elsewhere does.
+  const phone = matchMedia('(pointer: coarse)'), outside = e => { if (e.target !== input && !list.contains(e.target)) set(false); };
+  const set = on => { if (on === open) return; open = on; (on ? addEventListener : removeEventListener)('click', outside, true); list.hidden = !on; mark(input, 'aria-expanded', on); on ? opened() : closed(); };
   const take = n => { const f = found[n]; if (!f) return; set(false); f.go(); };
-  for (const [k, v] of Object.entries({ role: 'combobox', 'aria-expanded': false, 'aria-controls': list.id, 'aria-autocomplete': 'list', autocomplete: 'off', autocapitalize: 'off', spellcheck: false })) mark(input, k, v);
+  for (const [k, v] of Object.entries({ role: 'combobox', 'aria-expanded': false, 'aria-controls': list.id, 'aria-autocomplete': 'list', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: false })) mark(input, k, v);
   list.setAttribute('role', 'listbox'); list.hidden = true;
   // The Tab key only passes through: the list would cover what comes next. It opens by a tap, by typing or by an arrow key.
   const start = () => { input.focus(); if (!open) { show(); set(true); input.select(); } };
   input.addEventListener('click', start); input.addEventListener('input', () => { show(); set(true); });
-  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) set(false); }));
+  input.addEventListener('blur', () => setTimeout(() => { const { activeElement: now } = document; if (now !== input && !(phone.matches && now === document.body)) set(false); }));
   input.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!open) { show(); set(true); } at = (at + (e.key === 'ArrowDown' ? 1 : -1) + found.length + (at < 0 && e.key === 'ArrowUp' ? 1 : 0)) % (found.length || 1); point(); }
     else if (e.key === 'Enter') { e.preventDefault(); if (open) take(Math.max(0, at)); }

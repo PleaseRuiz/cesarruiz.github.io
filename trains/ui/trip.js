@@ -51,6 +51,7 @@ export function tripPlanner({ systems, now, near, recent, here, chosen, changed,
       if (e.target.name === 'when') { if (when === 'now') at = Math.ceil(now().t / 300) * 300; when = e.target.value; show(); plan(); }
       else if (e.target === fields.at) { const v = fromField(fields.at.value); if (v) { at = v; plan(); } }
     });
+    fields.at.addEventListener('blur', () => { if (!fields.at.value) show(); }); // emptied: the time the ways below are for comes back
     show(); setTimeout(() => { if (!ends.from) lists.from.start(); else if (!ends.to) lists.to.start(); });
   }
 
@@ -96,6 +97,8 @@ export function tripPlanner({ systems, now, near, recent, here, chosen, changed,
 
   return {
     ends, plan, wire, set,
+    /** The card is left: no list stays open in it. */
+    rest() { for (const l of Object.values(lists)) l.close(); },
     /** What was asked for, and to ask for it from outside. */
     get asked() { return { ...ends, when, at }; }, get name() { return `${nameOf(ends.from)} to ${nameOf(ends.to)}`; },
     start(q) { ends.from = q.from; ends.to = q.to; when = q.when; at = q.at; show(); plan(); },

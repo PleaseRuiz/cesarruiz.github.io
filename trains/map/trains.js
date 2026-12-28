@@ -1,5 +1,6 @@
 // The moving vehicles, drawn straight on the graphics card as a MapLibre custom layer. Every car is one copy of a model from models.js, laid between two
 // points of its own track. At most four draw calls: shadows and light on the ground, the see-through shapes of hidden trains, the trains, their lamps.
+import { brink } from './landmarks.js';
 import { line, vehicle } from '../lib/look.js';
 import { where, speed, over } from '../lib/engine.js';
 import { gapAt } from '../lib/bundles.js';
@@ -62,7 +63,7 @@ export function trainsLayer({ map, bundle, height, still }) {
     for (let r = 0; r < 4; r++) { m[r] = a[r] * k; m[4 + r] = -a[4 + r] * k; m[8 + r] = a[8 + r] * k; m[12 + r] = a[r] * x + a[4 + r] * y + a[12 + r]; }
     for (let i = 0; i < 4; i++) { p[i] = m[4 * i + 3] + m[4 * i]; p[4 + i] = m[4 * i + 3] - m[4 * i]; p[8 + i] = m[4 * i + 3] + m[4 * i + 1]; p[12 + i] = m[4 * i + 3] - m[4 * i + 1]; p[16 + i] = m[4 * i + 3]; }
     cam.view[0] = -Math.sin(b) * Math.sin(q); cam.view[1] = -Math.cos(b) * Math.sin(q); cam.view[2] = Math.cos(q); // towards the eye
-    cam.w0 = m[15]; cam.depth = [-args.projectionMatrix[10], args.projectionMatrix[14], args.nearZ * 1.02];
+    cam.w0 = m[15]; cam.depth = [-args.projectionMatrix[10], args.projectionMatrix[14], args.nearZ * 1.02]; [cam.end, cam.haze] = brink(map, args);
   }
   const inView = (x, y, z, r) => { for (let i = 0; i < 20; i += 4) if (planes[i] * x + planes[i + 1] * y + planes[i + 2] * z + planes[i + 3] < -r * Math.hypot(planes[i], planes[i + 1], planes[i + 2])) return false; return true; };
 
@@ -139,7 +140,7 @@ export function trainsLayer({ map, bundle, height, still }) {
     size(v, 1); place(v, middle(v));
     const mx = (P[0] - cam.ox) / cam.stretch, my = (P[1] - cam.oy) / cam.stretch, r = v.rail, i0 = clamp(v.s, 0, r.len) / STEP | 0, z = r.z[i0];
     if (!inView(mx, my, z, v.long + (r.age[i0] ? 60 * cam.px : 1500))) return;
-    const away = (cam.m[3] * mx + cam.m[7] * my + cam.m[11] * z + cam.m[15]) / cam.w0, seen = v.big ? 1 : (1 - smooth(5, 8, away)) * (trip && !trip.has(v.run.key) ? .35 : 1); if (seen < .02) return; // towards the horizon trains dissolve like the land
+    const deep = cam.m[3] * mx + cam.m[7] * my + cam.m[11] * z + cam.m[15], away = deep / cam.w0, seen = (v.big ? 1 : (1 - smooth(5, 8, away)) * (trip && !trip.has(v.run.key) ? .35 : 1)) * (1 - cam.haze * smooth(.7, .95, deep / cam.end)); if (seen < .02) return; // towards the horizon trains dissolve like the land
     size(v, Math.max(.2, away));
     v.seen = true; v.shown = v.s; v.first = used;
     const near = cam.near > 0 && cam.zoom > cam.swap, n = near ? v.parts : clamp(Math.ceil(v.long / cam.px / 5), 1, Math.min(6, Math.max(v.parts, 2)));

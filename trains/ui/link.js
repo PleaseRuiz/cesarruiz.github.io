@@ -5,15 +5,15 @@ import { serviceDay, dayOf, hour } from '../lib/time.js';
 const slug = s => words(s).join('-'), two = n => String(n).padStart(2, '0');
 const stamp = t => { const m = Math.round(hour(t) * 60); return `${serviceDay(t).ymd}-${two(Math.floor(m / 60))}${two(m % 60)}`; };
 
-/** The place a name means. Two of one name are told apart by the railroad: 'santa-clara-vta'. */
+/** The place a name means. The railroad is part of it, 'santa-clara-vta': four of them have a Santa Clara, and not all have arrived yet. Typed by hand, the station alone will do. */
 function place(systems, name) { for (const sys of systems) { const i = sys.stations.findIndex(s => slug(s[0]) === name || `${slug(s[0])}-${sys.key}` === name); if (i >= 0) return { sys, i }; } return null; }
-function named(systems, { sys, i }) { const name = slug(sys.stations[i][0]), p = place(systems, name); return p && p.sys === sys && p.i === i ? name : `${name}-${sys.key}`; }
+const named = ({ sys, i }) => `${slug(sys.stations[i][0])}-${sys.key}`;
 
 /** c: a card: { kind: 'station', sys, i }, { kind: 'train', run } or { kind: 'trip', from, to, when, at }. '' if nothing leads back to it. */
-export function write(c, systems) {
-  if (c?.kind === 'station') return `#station-${named(systems, c)}`;
+export function write(c) {
+  if (c?.kind === 'station') return `#station-${named(c)}`;
   if (c?.kind === 'train') { const [, sys, id, day] = /^([^/]+)\/(.+)\/(\d+)$/.exec(c.run.key); return `#train-${sys}-${encodeURIComponent(id).replace(/[!'()*]/g, x => '%' + x.charCodeAt(0).toString(16))}-${day}`; }
-  if (c?.kind === 'trip' && c.from?.sys && c.to?.sys) return `#trip-${named(systems, c.from)}-to-${named(systems, c.to)}${c.when === 'now' ? '' : `-${c.when === 'by' ? 'arrive' : 'leave'}-${stamp(c.at)}`}`;
+  if (c?.kind === 'trip' && c.from?.sys && c.to?.sys) return `#trip-${named(c.from)}-to-${named(c.to)}${c.when === 'now' ? '' : `-${c.when === 'by' ? 'arrive' : 'leave'}-${stamp(c.at)}`}`;
   return '';
 }
 

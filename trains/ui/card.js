@@ -6,8 +6,8 @@ export function cardFrame({ root, wide, still, sized }) {
   const band = root.querySelector('.band'), [name, sub, top, main, foot, back, grip] = ['h2', '.band p', '.top', '.main', '.acts', '.back', '.grip'].map(s => root.querySelector(s));
   let full = false, extra = 0, held = null, tall = 0, typing = false;
 
-  const rest = () => band.offsetHeight + top.offsetHeight + foot.offsetHeight, most = () => innerHeight - (innerHeight > 480 ? 64 : 8), seen = () => window.visualViewport?.scale < 1.02 ? visualViewport.height : innerHeight; // seen: what an on-screen keyboard leaves
-  const whole = () => Math.min(most(), rest() + main.scrollHeight), peek = () => Math.min(whole(), rest() + extra, innerHeight * .62);
+  const rest = () => band.offsetHeight + top.offsetHeight + foot.offsetHeight, page = () => document.documentElement.clientHeight, most = () => page() - (page() > 480 ? 64 : 8), seen = () => window.visualViewport?.scale < 1.02 ? visualViewport.height : page(); // seen: what an on-screen keyboard leaves
+  const whole = () => Math.min(most(), rest() + main.scrollHeight), peek = () => Math.min(whole(), rest() + extra, page() * .62);
   /** Give the sheet its height for the state it is in. */
   function fit() { if (root.hidden) return; tall = Math.round(typing ? seen() - 8 : full ? whole() : peek()); root.style.height = wide() ? '' : `${tall}px`; main.style.visibility = full || extra || wide() ? '' : 'hidden'; mark(grip, 'aria-expanded', full); say(grip, full ? 'Show less' : 'Show more'); grip.hidden = !full && whole() - peek() < 8; }
   function turn(to) { full = to; fit(); sized(); }

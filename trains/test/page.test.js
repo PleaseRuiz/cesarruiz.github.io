@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { runsOn, out, plan, apply } from '../lib/engine.js';
+import { runsOn, out, plan, apply, where } from '../lib/engine.js';
+import { at as along, hav } from '../lib/geo.js';
 import { dayOf } from '../lib/time.js';
 import { all } from './frozen.js';
 import { html } from '../ui/dom.js';
@@ -71,10 +72,13 @@ test('late in the evening the board goes on to the morning', () => {
   assert.ok(board(sys.caltrain, i, t + 3 * 3600).flatMap(g => g.rows).length, 'at three in the morning too');
 });
 
-test('a scenic ride is one that is out now', () => {
-  const runs = Object.values(sys).flatMap(s => out(runsOn(s, NOON), NOON)), spot = r => ({ p: r.track.line[r.track.line.length >> 1] });
-  for (let n = 0; n < 20; n++) assert.ok(runs.includes(scenic(runs, spot, NOON, null, n % 2)));
-  assert.equal(scenic([], spot, NOON, null, false), null);
+test('a scenic ride is one that is out now, and the first one heads for the skyline', () => {
+  const runs = Object.values(sys).flatMap(s => out(runsOn(s, NOON), NOON)), spot = r => { const d = where(r, NOON); return { p: along(r.track, d).p, d }; }, city = [-122.398, 37.79];
+  for (let n = 0; n < 20; n++) {
+    const r = scenic(runs, spot, NOON, null, n % 2), then = where(r, NOON + 180), far = d => hav(along(r.track, d).p, city); assert.ok(runs.includes(r)); assert.ok(far(then) < far(where(r, NOON)), `${r.key} goes the other way`); // three minutes later it is nearer
+    const next = scenic(runs, spot, NOON, r, n % 2); assert.ok(runs.includes(next) && next !== r);
+  }
+  assert.equal(scenic([], spot, NOON, null, false), null); const far = runs.find(r => r.sys.key === 'vta' && r.A[r.A.length - 1] > NOON + 1200); assert.ok(scenic([far], spot, NOON, null, false) === far); // nothing better is out
 });
 
 const plainly = h => String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), at = (ymd, h, m = 0) => dayOf(ymd).zero + h * 3600 + m * 60;
