@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { all } from './frozen.js';
 import { stations as offers } from '../ui/find.js';
-import { search, words } from '../lib/search.js';
+import { search, sights, railroads, words } from '../lib/search.js';
 
 const S = all();
 const first = (q, more) => { const r = search(S, q, more)[0]; return r ? `${r.sys.key} ${r.name}` : ''; };
@@ -14,7 +14,7 @@ const MEANT = {
   ballpark: 'muni King & 2nd', zoo: 'muni SF Zoo', 16: 'bart 16th St Mission', sixteenth: 'bart 16th St Mission', '16th Street': 'bart 16th St Mission', 'Saint James': 'vta St James', 'twenty-second': 'caltrain 22nd Street', embarc: 'bart Embarcadero',
   macarther: 'bart MacArthur', 'mac arthur': 'bart MacArthur', delnorte: 'bart El Cerrito Del Norte', 'del norte': 'bart El Cerrito Del Norte', sf: 'caltrain San Francisco', 'san francisco': 'caltrain San Francisco', oakland: 'bart 12th St Oakland', 'downtown oakland': 'bart 12th St Oakland',
   'fishermans wharf': "muni Fisherman's Wharf", 'FISHERMAN’S': "muni Fisherman's Wharf", '4th and king': 'muni 4th & King', 'sf caltrain': 'caltrain San Francisco', stanford: 'caltrain Palo Alto', 'pier 39': 'muni Embarcadero & Stockton', 'jack london': 'ferry Jack London Square', 'levis stadium': 'vta Great America', dublin: 'bart Dublin / Pleasanton',
-  pleasenton: 'bart Dublin / Pleasanton', 'mt view': 'caltrain Mountain View', 'mountain veiw': 'caltrain Mountain View', petaluma: 'smart Petaluma Downtown', 'santa rosa': 'smart Santa Rosa Downtown', sacramento: 'amtrak Sacramento', sausalito: 'ferry Sausalito', millbrea: 'bart Millbrae', antoch: 'bart Antioch', 'daly city': 'bart Daly City', 'half moon bay': '',
+  pleasenton: 'bart Dublin / Pleasanton', 'mt view': 'caltrain Mountain View', 'mountain veiw': 'caltrain Mountain View', petaluma: 'smart Petaluma Downtown', 'santa rosa': 'smart Santa Rosa Downtown', sacramento: 'amtrak Sacramento', sausalito: 'ferry Sausalito', 'fruitvale bart': 'bart Fruitvale', 'embarcadero bart': 'bart Embarcadero', 'berkeley bart': 'bart Downtown Berkeley', 'palo alto caltrain': 'caltrain Palo Alto', 'caltrain palo alto': 'caltrain Palo Alto', 'bart sfo': 'bart SFO', 'frutvale bart': 'bart Fruitvale', 'ferry oakland': 'ferry Jack London Square', 'smart larkspur': 'smart Larkspur', 'emeryville amtrak': 'amtrak Emeryville', 'richmond ferry': 'ferry Richmond Ferry', 'light rail': 'vta Mountain View', millbrea: 'bart Millbrae', antoch: 'bart Antioch', 'daly city': 'bart Daly City', 'half moon bay': '',
 };
 
 test('the first answer is the one people mean', () => {
@@ -26,6 +26,21 @@ test('stations of several railroads at one place are one answer, and different p
   assert.equal(both('millbrae'), 'bart,caltrain'); assert.equal(both('diridon'), 'amtrak,caltrain,vta'); assert.equal(both('embarcadero'), 'bart,muni'); assert.equal(both('mountain view'), 'caltrain,vta'); assert.equal(both('richmond'), 'amtrak,bart');
   assert.deepEqual(search(S, 'larkspur').map(r => r.sys.key).sort(), ['ferry', 'smart']); // 500 metres apart
   const santa = search(S, 'santa clara').map(r => r.sys.key); assert.ok(santa.includes('caltrain') && santa.includes('vta'));
+});
+
+test('a railroad or a line alone gives its stations, the closest first', () => {
+  const all = (q, near) => search(S, q, { near }).map(r => [r, ...r.others]); for (const q of ['bart', 'caltrain', 'ferry', 'muni', 'vta', 'smart', 'amtrak']) { const l = all(q); assert.ok(l.length >= 5 && l.every(r => r.some(o => o.sys.key === q)), q); }
+  assert.equal(first('bart', { near: [-122.224, 37.774] }), 'bart Fruitvale'); assert.ok(railroads('BART') && railroads('trains') && !railroads('bart sfo') && !railroads(''));
+  const calls = (key, name, id) => { const sys = S.find(s => s.key === key), on = new Set(sys.patterns.filter(p => sys.routes[p.route][0].startsWith(id)).flatMap(p => p.stops)), l = search(S, name); assert.ok(l.length >= 5, name); for (const r of l) assert.ok([r, ...r.others].some(o => o.sys !== sys ? o.sys.key === 'vta' : on.has(o.i)), `${name}: ${r.name}`); };
+  calls('bart', 'yellow line', 'Yellow'); calls('muni', 'n judah', 'N'); calls('muni', 'N line', 'N'); calls('muni', 'T Third', 'T'); calls('amtrak', 'capitol corridor', 'Capitol'); calls('bart', 'blue line', 'Blue');
+});
+
+test('sights without a station are found by the names people use, and only by those', () => {
+  const names = q => sights(q).map(s => s.name); assert.deepEqual(names('golden gate bridge'), ['Golden Gate Bridge']); assert.deepEqual(names('Bay Bridge'), ['Bay Bridge']); assert.deepEqual(names('coit'), ['Coit Tower']); assert.deepEqual(names('salesforce'), ['Salesforce Tower']);
+  for (const q of ['', 'fruitvale', 'sfo', 'san jose']) assert.deepEqual(names(q), [], q); assert.ok(sights('coit').every(s => s.walk && !s.loose) && sights('golden gate bridge').every(s => !s.walk));
+  const says = q => offers(S, q, null, () => {}, 7, { see: () => {} }).map(o => /class="to">([^<]*)/.exec(String(o.body))[1]);
+  assert.deepEqual(says('coit'), ['Coit Tower']); assert.deepEqual(says('golden gate').slice(0, 2), ['Golden Gate Bridge', '9th Ave &amp; Irving']); assert.equal(says('san mateo')[0], 'San Mateo'); assert.deepEqual(offers(S, 'coit', null, () => {}, 7).filter(o => /Coit/.test(String(o.body))), []);
+  assert.match(String(offers(S, 'stanford', null, () => {})[0].body), /Palo Alto<\/b><small>For Stanford University\. Caltrain/); assert.doesNotMatch(String(offers(S, 'palo alto', null, () => {})[0].body), /For /); // why it is here, when its name does not say so
 });
 
 test('real stations come before street corners, and nearer places first', () => {

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { runsOn, out, plan, apply, where } from '../lib/engine.js';
+import { runsOn, out, plan, apply, where, departures } from '../lib/engine.js';
 import { at as along, hav } from '../lib/geo.js';
 import { dayOf } from '../lib/time.js';
 import { all } from './frozen.js';
@@ -73,12 +73,12 @@ test('late in the evening the board goes on to the morning', () => {
 });
 
 test('a scenic ride is one that is out now, and the first one heads for the skyline', () => {
-  const runs = Object.values(sys).flatMap(s => out(runsOn(s, NOON), NOON)), spot = r => { const d = where(r, NOON); return { p: along(r.track, d).p, d }; }, city = [-122.398, 37.79];
+  const runs = Object.values(sys).flatMap(s => out(runsOn(s, NOON), NOON)), city = [-122.398, 37.79];
   for (let n = 0; n < 20; n++) {
-    const r = scenic(runs, spot, NOON, null, n % 2), then = where(r, NOON + 180), far = d => hav(along(r.track, d).p, city); assert.ok(runs.includes(r)); assert.ok(far(then) < far(where(r, NOON)), `${r.key} goes the other way`); // three minutes later it is nearer
-    const next = scenic(runs, spot, NOON, r, n % 2); assert.ok(runs.includes(next) && next !== r);
+    const r = scenic(runs, NOON, null, n % 2), then = where(r, NOON + 180), far = d => hav(along(r.track, d).p, city); assert.ok(runs.includes(r)); assert.ok(far(then) < far(where(r, NOON)), `${r.key} goes the other way`); // three minutes later it is nearer
+    const next = scenic(runs, NOON, r, n % 2); assert.ok(runs.includes(next) && next !== r);
   }
-  assert.equal(scenic([], spot, NOON, null, false), null); const far = runs.find(r => r.sys.key === 'vta' && r.A[r.A.length - 1] > NOON + 1200); assert.ok(scenic([far], spot, NOON, null, false) === far); // nothing better is out
+  assert.equal(scenic([], NOON, null, false), null); const far = runs.find(r => r.sys.key === 'vta' && r.A[r.A.length - 1] > NOON + 1200); assert.ok(scenic([far], NOON, null, false) === far); // nothing better is out
 });
 
 const plainly = h => String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), at = (ymd, h, m = 0) => dayOf(ymd).zero + h * 3600 + m * 60;
@@ -105,6 +105,7 @@ test('whose timetable has ended, and only whose', () => {
   const t = at('20270112', 12); assert.match(says('ferry', 'Sausalito', t), /timetable that ended Sat, Jan 9/); assert.doesNotMatch(says('ferry', 'Vallejo', t), /ended/); assert.match(says('ferry', 'SF Ferry Building', t), /Golden Gate Ferry: timetable that ended/);
   const boat = (from, day) => truth(runsOn(sys.ferry, day).find(r => sys.ferry.stations[r.pat.stops[0]][0] === from), day, true).rest; assert.match(boat('Sausalito', t), /repeats its last week/); assert.equal(boat('Vallejo', t), '');
   assert.match(says('amtrak', 'Davis', at('20261218', 12)), /timetable that starts Sun, Dec 20/);
+  assert.match(says('ferry', 'Sausalito', at('20280112', 12)), /timetable that ended Sat, Jan 9, 2027/); // a year without a refresh
 });
 
 test('live is only said of now', () => {
@@ -117,4 +118,13 @@ test('on the map the city keeps its name, and its Caltrain station says what it 
   assert.ok(towns.includes('San Francisco')); assert.ok(!called.some(p => p.name === 'San Francisco'));
   assert.deepEqual(called.filter(p => p.name === 'San Francisco Caltrain').map(p => [p.k, p.from]), [['caltrain', 11]]);
   assert.ok(!towns.includes('Sacramento'), 'a town whose station carries its name is not named twice');
+});
+
+test('a boat that goes round is signed with the places still ahead, and only the very last one is called the last', () => {
+  const rows = (name, t) => board(sys.ferry, station('ferry', name), t).flatMap(g => g.rows), noon = at('20261229', 13), [back] = rows('Tiburon', noon); assert.equal(back.to, 'SF Ferry Building'); assert.equal(back.last, false);
+  assert.match(says('ferry', 'Tiburon', noon), /SF Ferry Building .*15 min then 4:30/); assert.ok(rows('Angel Island', at('20261229', 11)).some(r => r.to === 'Tiburon and SF Ferry Building'));
+  for (const s of Object.values(sys)) for (let i = 0; i < s.stations.length; i += 3) for (const h of [10, 19, 22]) for (const r of board(s, i, at('20261229', h)).flatMap(g => g.rows)) {
+    const [d] = r.trains.filter(x => x.run.ymd <= r.trains[0].run.ymd).slice(-1), goal = d.run.pat.stops[d.run.pat.stops.length - 1]; if (!r.last || d.run.pat.on || goal === i) continue;
+    const more = departures(s, i, d.dep + 1, 2000).filter(x => x.run.ymd <= d.run.ymd && x.run.pat.stops.indexOf(goal, x.k + 1) > 0); assert.equal(more.length, 0, `${s.stations[i][0]} to ${r.to} at ${h}: ${more.length} more`);
+  }
 });

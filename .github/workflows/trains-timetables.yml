@@ -17,7 +17,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - id: build
+      - name: Fetch the timetables and rebuild the files
+        id: build
         run: python3 -I trains/tools/build_timetable.py
         continue-on-error: true
       - name: Try each new file with the page's own code, and put the old one back where it fails
@@ -47,4 +48,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - name: Report a railroad that could not be refreshed
         if: steps.build.outcome == 'failure' || steps.try.outputs.refused == 'yes'
-        run: echo 'At least one timetable was not updated. The steps above say which and why.' && exit 1
+        run: echo 'At least one timetable was not updated. The lines in red say which and why, and trains/README.md (Keeping it current) what to do.' && exit 1

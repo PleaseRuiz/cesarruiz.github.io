@@ -45,7 +45,7 @@ export function tripPlanner({ systems, now, near, recent, here, chosen, changed,
     sheet = el.parentElement; fields = { form: el.querySelector('form'), from: el.querySelector('#from'), to: el.querySelector('#to'), at: el.querySelector('#at') };
     for (const which of ['from', 'to']) lists[which] = finder({
       input: fields[which], list: el.querySelector(`#${which}-list`), opened: () => typing(true), closed() { typing(false); show(); },
-      options(text) { const fresh = !text.trim() || text === (ends[which] && nameOf(ends[which])), go = r => set(which, { sys: r.sys, i: r.i }); return [fresh && here && { body: html`<i></i><span><b class="to">Near me</b><small>Where this phone or computer is</small></span>`, go: () => here(p => set(which, p)) }, ...stations(systems(), fresh ? '' : text, near(), go, 5, fresh ? { first: recent(), not: r => same(r, ends.from) || same(r, ends.to) } : {})].filter(Boolean); },
+      options(text) { const fresh = !text.trim() || text === (ends[which] && nameOf(ends[which])), go = r => set(which, { sys: r.sys, i: r.i }); return [fresh && here && { body: html`<i></i><span><b class="to">Near me</b><small>Where this phone or computer is</small></span>`, go: () => here(p => set(which, p)) }, ...stations(systems(), fresh ? '' : text, near(), go, 5, fresh ? { first: recent(), not: r => same(r, ends.from) || same(r, ends.to) } : { see: s => set(which, { at: s.at, name: s.name }), walk: true })].filter(Boolean); },
     });
     fields.form.addEventListener('change', e => {
       if (e.target.name === 'when') { if (when === 'now') at = Math.ceil(now().t / 300) * 300; when = e.target.value; show(); plan(); }

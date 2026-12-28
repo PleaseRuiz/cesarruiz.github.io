@@ -7,7 +7,8 @@ import { frozen } from './frozen.js';
 import { line } from '../lib/look.js';
 import { at as along, shift, nearest, RAD } from '../lib/geo.js';
 import { serviceDay, dayOf } from '../lib/time.js';
-import { bartBoard, parse, tripFeed, amtraker, vehicles, liveFeeds } from '../lib/live.js';
+import { bartBoard, parse, tripFeed, amtraker, vehicles, liveFeeds, site } from '../lib/live.js';
+import { RELAY } from '../settings.js';
 import { stamped } from '../lib/clock.js';
 import { bartAlerts, clean, serviceAlerts, stationsIn } from '../lib/alerts.js';
 import relay, { Gate, sift } from '../relay/worker.js';
@@ -182,7 +183,7 @@ const told = async r => (await r.text()) + JSON.stringify([...r.headers]) + r.st
 
 test('relay: only its paths, only GET, shared answers, the open feed passed on', async () => {
   const c = cloud(async () => new Response(new Uint8Array([1, 2, 3])));
-  assert.equal((await c.ask('/')).status, 404); assert.equal((await c.ask('/toString')).status, 404); assert.equal((await c.ask('/caltrain')).status, 404); assert.equal((await c.ask('/bart', 'POST')).status, 405); assert.equal(c.calls.length, 0);
+  assert.equal((await c.ask('/toString')).status, 404); assert.equal((await c.ask('/caltrain')).status, 404); assert.equal((await c.ask('/bart', 'POST')).status, 405); assert.equal(c.calls.length, 0);
   const r = await c.ask('/bart?x=1'); assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], [1, 2, 3]); assert.equal(r.headers.get('Access-Control-Allow-Origin'), 'https://cesarruiz.com');
   for (const [from, may] of [['https://cesarruiz.com', true], ['http://localhost:8000', true], ['https://cesarruiz.com.example.org', false], ['https://example.org', false], ['null', false]]) assert.equal((await c.ask('/bart', 'GET', from)).headers.get('Access-Control-Allow-Origin') === from, may, from);
   await c.ask('/bart?x=2'); assert.equal(c.calls.length, 1);
@@ -199,6 +200,21 @@ test('relay: 511 asked under 60 times an hour however it goes, and the key stays
   mode = 'good'; c.later(900); assert.equal((await c.ask('/rest')).status, 200);
   assert.ok(![...words, ...c.logs].join().includes('sesame')); assert.equal(c.logs.length, 0);
   delete c.env.KEY_511; c.later(5000); const n = c.calls.length; assert.equal((await c.ask('/rest')).status, 503); assert.equal(c.calls.length, n, 'no key, no asking'); c.end();
+});
+
+test('relay: its own page says in plain words what works, and a corrected key is tried at once', async () => {
+  let c; c = cloud(async url => { if (url.includes('bart')) return new Response(new Uint8Array([1])); if (!url.endsWith('=sesame-key')) return new Response('sesame no', { status: 401 }); return new Response(feed(Math.round(c.now()), [])); });
+  const page = async () => { c.later(6); const r = await c.ask('/'); assert.equal(r.status, 200); assert.match(r.headers.get('Content-Type'), /^text\/plain/); const s = await r.text(); assert.ok(!/sesame|open/.test(s), s); return s; };
+  c.env.KEY_511 = ''; let s = await page(); assert.match(s, /BART: works\. Last heard 0 seconds ago\./); assert.match(s, /511\.org: no key yet/);
+  c.env.KEY_511 = 'open sesame'; s = await page(); assert.match(s, /511\.org: does not work\. It refuses the key\..* Next try in 3 min\./);
+  for (let i = 0; i < 200; i++) await page(); const n = c.calls.filter(u => u.includes('511')).length; assert.ok(n < 7, `${n} requests in twenty minutes`); // looking at it does not ask more often
+  c.env.KEY_511 = ' sesame-key\n'; c.later(60); s = await page(); assert.match(s, /511\.org: works\./); assert.equal(c.calls.at(-1).split('api_key=')[1], 'sesame-key'); c.end();
+});
+
+test('the relay is found however its address was typed', () => {
+  for (const s of ['https://a.b.workers.dev', 'a.b.workers.dev', ' http://a.b.workers.dev/rest ', 'https://a.b.workers.dev//']) assert.equal(site(s), 'https://a.b.workers.dev');
+  assert.equal(site('http://localhost:8787/'), 'http://localhost:8787'); for (const s of ['', '  ', 'to be done', 'https://']) assert.equal(site(s), '');
+  assert.ok(!RELAY.trim() || /^https:\/\/[\w-]+(\.[\w-]+)+$/.test(site(RELAY)) && !/(cloudflare|github)\.com$/.test(site(RELAY)), `RELAY in settings.js is "${RELAY}". It should be the address of your relay, like https://bay-trains.yourname.workers.dev`);
 });
 
 test('relay: sorting the whole region takes a few milliseconds', () => {

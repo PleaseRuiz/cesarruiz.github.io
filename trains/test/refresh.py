@@ -14,13 +14,13 @@ build = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build)
 
 
-def feed(path, start, end, trains=20, stops=('Larkspur', 'San Rafael', 'Petaluma Downtown', 'Santa Rosa Downtown', 'Windsor'), other=6):
-    """A railroad of two lines on one track, as a GTFS zip: an hour from end to end, a train every half hour. other: how many of the trains are the second line's."""
+def feed(path, start, end, trains=20, stops=('Larkspur', 'San Rafael', 'Petaluma Downtown', 'Santa Rosa Downtown', 'Windsor'), other=6, called='Express', kind=2):
+    """A railroad of two lines on one track, as a GTFS zip: an hour from end to end, a train every half hour. other: how many of the trains are the second line's, called: its name."""
     at = [(-122.51 - k * .05, 37.95 + k * .1) for k in range(len(stops))]
     clock = lambda s: f'{s // 3600:02}:{s % 3600 // 60:02}:00'
     files = {
         'agency.txt': ['agency_name,agency_timezone', 'Made up,America/Los_Angeles'],
-        'routes.txt': ['route_id,route_type,route_short_name,route_long_name,route_color', 'r,2,M,Main line,00663A', 'q,2,X,Express,E31837'],
+        'routes.txt': ['route_id,route_type,route_short_name,route_long_name,route_color', f'r,{kind},M,Main line,00663A', f'q,{kind},X,{called},E31837'],
         'stops.txt': ['stop_id,stop_name,stop_lon,stop_lat'] + [f's{k},{n},{x:.4f},{y:.4f}' for k, (n, (x, y)) in enumerate(zip(stops, at))],
         'trips.txt': ['trip_id,route_id,service_id,trip_headsign,shape_id'] + [f"t{i},{'q' if i < other else 'r'},all,{stops[-1]},a" for i in range(trains)],
         'stop_times.txt': ['trip_id,arrival_time,departure_time,stop_id,stop_sequence'] + [','.join((f't{i}', clock(c := 21600 + i * 1800 + k * 900), clock(c), f's{k}', str(k))) for i in range(trains) for k in range(len(stops))],
@@ -72,6 +72,19 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not failed and now['smart']['stations'][2][0] == 'Petaluma', 'a new name is fine: ' + said
     failed, said, now = refresh('20270712')
     assert failed == 1 and len(now['smart']['trips']) == 24, 'one that has run out is reported, and kept until there is a new one: ' + said
+
+    build.SOURCES['smart'] = [('smart', '', '2', ('Main line', 'Express'))]  # as for Amtrak, only these lines are wanted, by name
+    feed(src('smart'), '20270111', '20270630', trains=24)
+    failed, said, now = refresh('20270127')
+    assert not failed and len(now['smart']['routes']) == 2, said
+    feed(src('smart'), '20270111', '20270630', trains=24, called='Fast line')
+    for day in ('20270128', '20270204', '20270211'):
+        failed, said, now = refresh(day)
+        assert failed == 1 and 'no line called Express' in said and len(now['smart']['routes']) == 2, 'a line that got a new name is never dropped, however long it takes: ' + said
+    feed(src('smart'), '20270111', '20270630', kind=3)
+    build.SOURCES['smart'] = [('smart', '', '2', None)]
+    failed, said, now = refresh('20270211')
+    assert failed == 1 and 'no trains' in said and len(now['smart']['trips']) == 24, 'nor is a railroad whose file holds only buses: ' + said
 
     open(src('smart'), 'w').write('<html>Down for maintenance</html>')
     feed(src('caltrain'), '20270111', '20270630', trains=30)

@@ -17,21 +17,28 @@ export function calls(sys, i) {
   return sys.key === 'ferry' ? 'Ferries' : sys.look.name;
 }
 
-const end = run => run.pat.on || run.pat.to;
+/** Where a train takes those who get on at its stop k: { name, goals }. That is its last stop, or for a boat that goes round all the places still ahead. goals: their stations, or the town beyond the map. */
+function bound({ pat }, k) {
+  if (pat.on) return { name: pat.on, goals: [pat.on] }; const { stops } = pat, home = stops[0] === stops[stops.length - 1];
+  const goals = home ? stops.slice(k + 1).filter((s, n, all) => s !== stops[k] && all.indexOf(s) === n) : stops.slice(-1); return { name: home ? null : pat.to, goals };
+}
+const sign = (sys, run, k) => { const { name, goals } = bound(run, k); return name || list(goals.map(s => sys.stations[s][0])); };
+/** Does a departure go where another one goes? */
+const reaches = ({ run, k }, goals) => goals.some(g => g === run.pat.on || run.pat.stops.indexOf(g, k + 1) > k);
 /** Everything that leaves in the coming day; late in the evening that includes tomorrow's first trains. */
 function leaving(sys, i, t) {
-  const all = departures(sys, i, t, 400), dawn = dayOf(back(serviceDay(t).ymd, -1)).zero; if (dawn - t > 21600 && all.length) return all;
-  const known = new Set(all.map(d => d.run.key)); return [...all, ...departures(sys, i, dawn, 400, t + 86400 - dawn).filter(d => !known.has(d.run.key))].sort((a, b) => a.dep - b.dep);
+  const all = departures(sys, i, t, 2000), dawn = dayOf(back(serviceDay(t).ymd, -1)).zero; if (dawn - t > 21600 && all.length) return all;
+  const known = new Set(all.map(d => d.run.key)); return [...all, ...departures(sys, i, dawn, 2000, t + 86400 - dawn).filter(d => !known.has(d.run.key))].sort((a, b) => a.dep - b.dep);
 }
 
-/** Rows of a departure board, in groups by direction: [{ toward, rows: [{ line, to, platform, trains: [departure] }] }]. */
+/** Rows of a departure board, in groups by direction: [{ toward, rows: [{ line, to, platform, trains: [departure], last, next }] }]. last: nothing else goes there later that day; next: when something does that no row shows. */
 export function board(sys, i, t) {
-  const rows = new Map();
-  for (const d of leaving(sys, i, t)) {
-    const { run, k } = d, l = line(sys, run.pat.route), key = `${l.id}/${l.name}/${end(run)}`; let row = rows.get(key);
+  const rows = new Map(), all = leaving(sys, i, t), of = new Map();
+  for (const d of all) {
+    const { run, k } = d, l = line(sys, run.pat.route), to = sign(sys, run, k), key = sys.key === 'ferry' ? to : `${l.id}/${l.name}/${to}`; let row = rows.get(key); of.set(d, key); // two ferry lines to one landing are one way to get there
     if (!row) {
       const m = Math.min(run.pat.d[k], run.track.len - 400), p = at(run.track, m).p, q = at(run.track, m + 400).p, stand = sys.key === 'bart' && /-(\d)$/.exec(run.pat.ids[k]);
-      rows.set(key, row = { key, line: l, to: end(run), platform: stand && stand[1], way: [(q[0] - p[0]) * .79, q[1] - p[1]], after: run.pat.stops.slice(k + 1), trains: [] });
+      rows.set(key, row = { key, line: l, to, platform: stand && stand[1], way: [(q[0] - p[0]) * .79, q[1] - p[1]], after: run.pat.stops.slice(k + 1), trains: [] });
     }
     if (row.trains.length < 3) row.trains.push(d);
   }
@@ -39,6 +46,10 @@ export function board(sys, i, t) {
   for (const row of rows.values()) if (row.trains[0].dep < Math.max(t, first) + 9000) { // a train of tonight would only be in the way this morning
     const g = sys.key === 'ferry' ? groups[0] : groups.find(g => g.way[0] * row.way[0] + g.way[1] * row.way[1] > 0);
     g ? g.rows.push(row) : groups.push({ way: row.way, rows: [row] });
+  }
+  const shown = new Set(groups.flatMap(g => g.rows.map(r => r.key)));
+  for (const row of groups.flatMap(g => g.rows)) {
+    const [d] = row.trains.filter(x => x.run.ymd <= row.trains[0].run.ymd).slice(-1), { goals } = bound(d.run, d.k), after = all.find(x => x.dep > d.dep && x.run.ymd <= d.run.ymd && reaches(x, goals)); row.last = !after; row.next = after && !shown.has(of.get(after)) ? after.dep : null;
   }
   if (groups.length > 1) for (const g of groups) g.toward = toward(sys, g.rows);
   return groups;
@@ -60,7 +71,7 @@ function row(sys, r, t, i, replay) {
   const late = run.live && lateness(run, t) !== 'On time' && lateness(run, t), word = run.live ? replay ? late : html`<b class="live">live</b>${late && `, ${late}`}` : sys.live && !replay ? 'timetable' : '';
   const then = rest.map(d => mins && d.dep - t < 3570 ? String(Math.round((d.dep - t) / 60)) : bare(d.dep)), unit = mins && rest.length && rest[rest.length - 1].dep - t < 3570;
   return html`<li style="${band(r.line.color)}"><button data-do="run" data-key="${run.key}" data-id="${i}${r.key}"><i></i><span><b class="to">${r.to}</b><small>${[r.line.name, r.platform && `platform ${r.platform}`].filter(Boolean).join(', ')}${word && ', '}${word}</small></span>
-    <span class="num">${big}${small && html` <small>${small}</small>`}<small class="then">${later ? 'tomorrow' : rest.length ? `then ${then.join(', ')}${unit ? ' min' : ''}` : `last one ${h < 4 || h >= 17 ? 'tonight' : 'today'}`}</small></span></button></li>`;
+    <span class="num">${big}${small && html` <small>${small}</small>`}<small class="then">${later ? 'tomorrow' : rest.length ? `then ${then.join(', ')}${unit ? ' min' : ''}` : r.last ? `last one ${h < 4 || h >= 17 ? 'tonight' : 'today'}` : r.next ? `then ${bare(r.next)}` : ''}</small></span></button></li>`;
 }
 
 /** How the board of a railroad knows, when its rows do not say so themselves: '' while they do. */
@@ -82,4 +93,4 @@ export function stationCard({ sys, i, others }, { t, alerts, replay, share }) {
     extra: 240,
   };
 }
-export const stationWords = ({ sys, i, others }, t) => { const d = departures(sys, i, t, 1)[0]; return `${sys.stations[i][0]}, ${[{ sys, i }, ...others].map(p => calls(p.sys, p.i)).join(', ')}.${d ? ` Next: ${end(d.run)}, ${clock(d.dep)}.` : ''}`; };
+export const stationWords = ({ sys, i, others }, t) => { const d = departures(sys, i, t, 1)[0]; return `${sys.stations[i][0]}, ${[{ sys, i }, ...others].map(p => calls(p.sys, p.i)).join(', ')}.${d ? ` Next: ${sign(sys, d.run, d.k)}, ${clock(d.dep)}.` : ''}`; };

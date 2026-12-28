@@ -1,10 +1,10 @@
 // A text field with a list of suggestions under it: arrow keys, Enter and Escape work as one expects.
 import { html, fill, mark, tell } from './dom.js';
-import { search } from '../lib/search.js';
+import { search, sights } from '../lib/search.js';
 
 const named = r => r.sys.stations[r.i][0];
 /** A station in a list of results. Its railroads' colors stand at the edge, as on a departure board. */
-export const place = r => { const all = [{ sys: r.sys }, ...r.others].map(x => x.sys), systems = [...new Set(all)]; return html`<i>${systems.map(s => html`<u style="background:${s.look.color}"></u>`)}</i><span><b class="to">${named(r)}</b><small>${systems.map(s => s.look.name).join(', ')}</small></span>`; };
+export const place = r => { const all = [{ sys: r.sys }, ...r.others].map(x => x.sys), systems = [...new Set(all)]; return html`<i>${systems.map(s => html`<u style="background:${s.look.color}"></u>`)}</i><span><b class="to">${named(r)}</b><small>${r.by && `For ${r.by}. `}${systems.map(s => s.look.name).join(', ')}</small></span>`; };
 
 /** options(text) -> [{ body, go(), apart }]. closed(): the list went away. */
 export function finder({ input, list, options, opened = () => {}, closed = () => {} }) {
@@ -34,8 +34,14 @@ export function finder({ input, list, options, opened = () => {}, closed = () =>
   return { close: () => set(false), start, refresh: () => open && show() };
 }
 
-/** Stations that fit the text, as options. first: places to offer before all others, as { sys, i, others }; not(place): leave it out. */
-export function stations(systems, text, near, go, max = 7, { first = [], not = () => false } = {}) {
+/**
+ * Stations that fit the text, as options. first: places to offer before all others, as { sys, i, others }; not(place): leave it out.
+ * see(sight): what to do with the Golden Gate Bridge and other sights without a station. walk: only those one can walk to.
+ */
+export function stations(systems, text, near, go, max = 7, { first = [], not = () => false, see = null, walk = false } = {}) {
   const has = (p, r) => [p, ...p.others].some(o => o.sys === r.sys && o.i === r.i);
-  return [...first, ...search(systems, text, { near, max: max + 1 }).filter(r => !first.some(p => has(p, r)))].filter(r => !not(r)).slice(0, max).map(r => ({ body: place(r), go: () => go(r) }));
+  const found = [...first, ...search(systems, text, { near, max: max + 1 }).filter(r => !first.some(p => has(p, r)))].filter(r => !not(r)), all = see ? sights(text).filter(s => s.walk || !walk).slice(0, 3) : [], sure = all.filter(s => !s.loose);
+  const own = found.map(r => ({ body: place(r), go: () => go(r) })), more = (sure.length ? sure : found.length ? [] : all).map(s => ({ body: html`<i></i><span><b class="to">${s.name}</b><small>${walk ? 'On foot from the nearest stop' : 'On the map. No train stops here'}</small></span>`, go: () => see(s) }));
+  if (sure.length && found[0]?.loose) return more; // somebody who types "coit" does not mean Cotati
+  return (found[0] && !found[0].by ? [...own.slice(0, max - more.length), ...more] : [...more, ...own]).slice(0, max); // a station of that very name comes first, one found by another name after the sights
 }

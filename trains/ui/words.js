@@ -34,7 +34,7 @@ export const lateness = (run, t) => { const l = lateAt(run, t), m = Math.round(M
 export const dated = ymd => date(dayOf(ymd).zero + 43200);
 /** Outside the days a timetable covers, the trains shown are another week's. How to say so, in short and at length, or null. part: which of a railroad's timetables. */
 export function lent(sys, part, ymd) {
-  const { after, before } = borrowed(sys, part, ymd) || {}, day = (after || before) && dated(after || before);
+  const { after, before } = borrowed(sys, part, ymd) || {}, end = after || before, day = end && dated(end) + (end.slice(0, 4) === ymd.slice(0, 4) ? '' : ', ' + end.slice(0, 4));
   return after ? { short: `timetable that ended ${day}`, long: `It ended on ${day}, so this repeats its last week.` } : before ? { short: `timetable that starts ${day}`, long: `It starts only on ${day}, so this borrows its first week.` } : null;
 }
 

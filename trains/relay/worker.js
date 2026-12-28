@@ -1,14 +1,15 @@
 // A Cloudflare Worker (free plan) that passes live reports on to the page, for the feeds a browser may not read itself.
 //   /bart  BART's trip feed, as it is
 //   /rest  from 511.org's feed of the whole region, only what the page draws: Caltrain, SMART, Muni rail and cable cars, VTA light rail, ferries
+//   /      in plain words, whether these two work
 //
 // However many visitors there are, the railroads' servers see one: a single Durable Object ("Gate") does all the asking and remembers when
 // it last did. Cloudflare's shared cache would not do; it is separate in every city and does nothing on a workers.dev address. 511.org gives
 // one key 60 requests an hour. The key is a secret named KEY_511: it is never sent on, logged, or part of an error.
 // How to put it online: ../README.md
 const FEEDS = { // every: seconds between two requests; url: where, or nothing when there is no key; keep: what to pass on
-  '/bart': { every: 15, url: () => 'https://api.bart.gov/gtfsrt/tripupdate.aspx', keep: b => b },
-  '/rest': { every: 65, url: env => env.KEY_511 && 'https://api.511.org/transit/vehiclepositions?agency=RG&api_key=' + env.KEY_511, keep: b => sift(b) },
+  '/bart': { name: 'BART', every: 15, url: () => 'https://api.bart.gov/gtfsrt/tripupdate.aspx', keep: b => b },
+  '/rest': { name: '511.org', every: 65, url: env => env.KEY_511?.trim() && 'https://api.511.org/transit/vehiclepositions?agency=RG&api_key=' + encodeURIComponent(env.KEY_511.trim()), keep: b => sift(b) },
 };
 const PAGES = /^https:\/\/cesarruiz\.com$|^http:\/\/localhost(:\d+)?$/; // the sites that may read the answers: the page, and a copy of it on your own computer
 const head = r => { const from = r.headers.get('Origin'); return { 'Access-Control-Allow-Origin': PAGES.test(from) ? from : 'https://cesarruiz.com', Vary: 'Origin', 'X-Content-Type-Options': 'nosniff' }; };
@@ -48,23 +49,40 @@ export function sift(b) {
   return out;
 }
 
+const BAD_KEY = 'It refuses the key. Is there a typing mistake in it?', TROUBLE = { 0: 'It does not answer.', 200: 'What it sends is not a list of trains.', 401: BAD_KEY, 403: BAD_KEY, 429: 'It has been asked too often with this key. Is the key in use elsewhere?' };
+/** How a feed is doing, for whoever set the relay up and opens its address. */
+function health(path, s, env) {
+  const { every, url } = FEEDS[path], now = Date.now() / 1000;
+  if (!url(env)) return 'no key yet. In Cloudflare, give this Worker a secret named KEY_511 that holds it.';
+  if (!s.fails) return `works. Last heard ${Math.round(now - s.got)} seconds ago.`;
+  return `does not work. ${TROUBLE[s.said] || `It answers with error ${s.said}.`} Next try in ${Math.max(1, Math.ceil((s.asked + pause(s, every) - now) / 60))} min.`;
+}
+const pause = (s, every) => Math.min(900, every * 2 ** s.fails); // seconds from one request to the next
+const mark = s => { let h = 5381; for (const c of s) h = (h * 33 ^ c.charCodeAt()) >>> 0; return h; }; // changes when the key does, and says nothing about it
+
 /** The one place that asks the railroads: each feed no more often than its share, and ever more rarely (up to 15 minutes) while it fails. */
 export class Gate {
   constructor(ctx, env) { this.ctx = ctx; this.env = env; this.feeds = {}; this.asking = {}; }
   async fetch(request) {
-    const { pathname: path } = new URL(request.url), { every, url, keep } = FEEDS[path], now = Date.now() / 1000, from = url(this.env);
-    const s = this.feeds[path] ||= await this.ctx.storage.get(path) || { asked: 0, fails: 0, got: 0, body: null };
-    if (from && !this.asking[path] && now - s.asked >= Math.min(900, every * 2 ** s.fails)) this.asking[path] = this.ask(path, s, from, keep, now).finally(() => { this.asking[path] = null; });
-    await this.asking[path];
+    const { pathname: path } = new URL(request.url);
+    if (path === '/') { let say = 'The relay is running.\n\n'; for (const p in FEEDS) say += `${FEEDS[p].name}: ${health(p, await this.feed(p), this.env)}\n`; return new Response(say + "\nThis page's own address belongs in RELAY in trains/settings.js.\n"); }
+    const s = await this.feed(path);
     // The last good feed is still worth having for a while; the page judges its age by the feed's own clock.
     return s.body && Date.now() / 1000 - s.got < 240 ? new Response(s.body) : new Response(null, { status: 503 });
   }
+  /** What is known of a feed, after asking for it once more if its time has come. */
+  async feed(path) {
+    const { every, url, keep } = FEEDS[path], now = Date.now() / 1000, from = url(this.env), s = this.feeds[path] ||= await this.ctx.storage.get(path) || { asked: 0, fails: 0, got: 0, body: null };
+    if (from && s.mark !== mark(from)) { s.mark = mark(from); s.fails = 0; } // a corrected key does not wait for what the wrong one did
+    if (from && !this.asking[path] && now - s.asked >= pause(s, every)) this.asking[path] = this.ask(path, s, from, keep, now).finally(() => { this.asking[path] = null; });
+    await this.asking[path]; return s;
+  }
   async ask(path, s, from, keep, now) {
-    s.asked = now; s.fails++; await this.ctx.storage.put(path, s); // counted before asking, so nothing that goes wrong can ask twice
+    s.asked = now; s.fails++; s.said = 0; await this.ctx.storage.put(path, s); // counted before asking, so nothing that goes wrong can ask twice
     try {
-      const r = await fetch(from, { signal: AbortSignal.timeout(12000) }); if (!r.ok) return;
-      s.body = keep(new Uint8Array(await r.arrayBuffer())); s.got = now; s.fails = 0; await this.ctx.storage.put(path, s);
+      const r = await fetch(from, { signal: AbortSignal.timeout(12000) }); s.said = r.status; if (r.ok) { s.body = keep(new Uint8Array(await r.arrayBuffer())); s.got = now; s.fails = 0; }
     } catch { /* its message could hold the address, and the address holds the key */ }
+    await this.ctx.storage.put(path, s);
   }
 }
 
@@ -72,15 +90,15 @@ const held = new Map(); // answers kept for a few seconds in this machine's own 
 
 export default {
   async fetch(request, env) {
-    const { pathname } = new URL(request.url), now = Date.now(), HEAD = head(request);
-    if (!Object.hasOwn(FEEDS, pathname)) return new Response('Not found', { status: 404, headers: HEAD });
+    const { pathname } = new URL(request.url), now = Date.now(), HEAD = head(request), front = pathname === '/';
+    if (!front && !Object.hasOwn(FEEDS, pathname)) return new Response('Not found', { status: 404, headers: HEAD });
     if (request.method !== 'GET') return new Response('Only GET', { status: 405, headers: { ...HEAD, Allow: 'GET' } });
     let h = held.get(pathname);
     if (!(h?.until > now)) {
       let body = null;
       try { const r = await env.GATE.get(env.GATE.idFromName('one')).fetch('https://gate.invalid' + pathname); if (r.ok) body = await r.arrayBuffer(); } catch { /* down */ }
-      held.set(pathname, h = { body, until: now + (body ? 10000 : 30000) });
+      held.set(pathname, h = { body, until: now + (front ? 5000 : body ? 10000 : 30000) });
     }
-    return h.body ? new Response(h.body, { headers: { ...HEAD, 'Content-Type': 'application/x-protobuf', 'Cache-Control': 'public, max-age=10' } }) : new Response('Feed unavailable', { status: 503, headers: HEAD });
+    return h.body ? new Response(h.body, { headers: { ...HEAD, 'Content-Type': front ? 'text/plain; charset=utf-8' : 'application/x-protobuf', 'Cache-Control': front ? 'no-store' : 'public, max-age=10' } }) : new Response('Feed unavailable', { status: 503, headers: HEAD });
   },
 };

@@ -22,7 +22,7 @@ export function rider({ map, spot, height, still = false, dragged = () => {}, do
     const { cars, long: each, style } = vehicle(run), sea = style === 'ferry', zoom = 16.5 + (sea ? .3 : clamp(Math.log2(130 / (cars * each)), 0, .9)) - .35 * Math.min(1, v / 30) - .95 * Math.log2(1 + Math.max(0, v - 35) / 35) - Math.log2(far), ahead = clamp(240 + v * 2, 240, 4000);
     const a = at(run.track, s.d - ahead / 6).p, b = at(run.track, s.d + ahead).p, long = hav(a, b);
     const heading = still ? 0 : long < 70 ? cam?.heading ?? 0 : Math.atan2((b[0] - a[0]) * Math.cos(a[1] * RAD), b[1] - a[1]) / RAD; // at the end of the line, keep looking the way it came
-    return { zoom: clamp(zoom, 9.5, map.getMaxZoom()), heading, tilt: still ? 40 : clamp(74 - (15.5 - zoom) * 4, 46, sea ? 76 : 74), ground: height(s.p), room: sea ? .2 : 1 }; // flat enough for the horizon. On the water nothing stands in the way, and the shore is what there is to see
+    return { zoom: clamp(zoom, 9.5, map.getMaxZoom()), heading, tilt: still ? 40 : clamp(74 - (15.5 - zoom) * 4, 46, sea ? 76 : 74), ground: height(s.p), room: { ferry: .2, tram: .65, pcc: .65 }[style] || 1 }; // flat enough for the horizon. On the water nothing stands in the way, and along a street little
   }
 
   /** The flattest look that still clears the hills and houses between the camera and the train. */

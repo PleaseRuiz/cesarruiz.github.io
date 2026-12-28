@@ -7,7 +7,8 @@
 
 Standard library only. A new file replaces the old one only if it covers today and its trains follow their tracks (check). If a line,
 or a large share of the trains or stations, is gone from it (doubts), the old file stays for a week, in case it was a mistake; if they
-are still gone then, it was meant. tools/doubts.json remembers since when. A timetable published ahead of its first day waits: until
+are still gone then, it was meant. tools/doubts.json remembers since when. A line that SOURCES asks for by name must be there, though: it was
+renamed, most likely, and then no waiting helps. A timetable published ahead of its first day waits: until
 that day the old file is the right one. Whatever is refused, the reason is printed and the exit code is 1.
 
 What a file holds:
@@ -228,6 +229,9 @@ def read(key, files):
     for n, (z, types, only) in enumerate(files):
         zone = behind(next(iter(table(z, 'agency.txt')))['agency_timezone'].strip())
         rt = {r['route_id']: r for r in table(z, 'routes.txt') if r['route_type'] in types and (not only or r['route_long_name'] in only)}
+        lost = sorted(set(only or ()) - {r['route_long_name'] for r in rt.values()})
+        if lost or not rt:  # renamed, most likely. Waiting a week would not help, so this keeps the present file until somebody has looked
+            raise ValueError(f"its file has no line called {' or '.join(lost)}. Put the new name, or if it has ended none, into SOURCES in tools/build_timetable.py" if lost else 'its file has no trains or boats in it')
         for r in rt.values():
             routes[(key == 'bart' or n, r['route_id'])] = r
         for s in table(z, 'stops.txt'):
@@ -558,7 +562,7 @@ def main(argv):
             bad, new = [f'{type(e).__name__}: {e}'], None
         if bad:
             failed += 1
-            print(f"{key}: NOT updated. " + '; '.join(bad[:4]))
+            print(('::error::' if os.environ.get('GITHUB_ACTIONS') else '') + f"{key}: NOT updated. " + '; '.join(bad[:4]))  # GitHub shows such a line in red, at the top
             continue
         s = new.pop('stats')
         text = json.dumps(new, separators=(',', ':'), ensure_ascii=False)

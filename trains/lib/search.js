@@ -1,5 +1,6 @@
 // Finds stations by whatever people call them. Stations of several railroads at one place come back as one result.
 import { hav } from './geo.js';
+import { line } from './look.js';
 
 const ORDINAL = 'zeroth first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth'.split(' ');
 const nth = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
@@ -12,15 +13,25 @@ export function words(s) {
 
 // What people say for a place whose sign says something else. Railroad, station id: other names, separated by |.
 const CALLED = {
-  bart: { SFIA: 'sfo airport|sf airport|san francisco airport|airport', OAKL: 'oakland airport|oak|airport|international airport', DBRK: 'berkeley|cal|uc berkeley|cal berkeley|university of california|berkeley downtown|campus', '12TH': 'oakland|downtown oakland|oakland downtown|city hall oakland', '19TH': 'uptown oakland|fox theater|paramount', MONT: 'financial district|fidi', POWL: 'union square|downtown sf|downtown san francisco', CIVC: 'city hall|un plaza|asian art museum|opera|symphony', EMBR: 'downtown sf',
-    MCAR: 'temescal|kaiser oakland', COLS: 'oakland coliseum|oracle arena|stadium', WOAK: 'west oakland', BERY: 'north san jose|berryessa san jose', '16TH': 'mission district', '24TH': 'mission district', PHIL: 'contra costa centre', WARM: 'south fremont|tesla', LAKE: 'laney college|oakland chinatown', PCTR: 'downtown pittsburg', FTVL: 'fruitvale village', DUBL: 'east dublin', BALB: 'city college' },
-  caltrain: { san_francisco: 'sf|san francisco|sf caltrain|caltrain sf|4th townsend|soma', sj_diridon: 'san jose|downtown san jose|downtown sj|sj|sap center|shark tank|diridon', palo_alto: 'stanford|stanford university', '22nd_street': 'dogpatch|potrero', santa_clara: 'santa clara university|scu', college_park: 'bellarmine', hillsdale: 'hillsdale mall', california_ave: 'cal ave', san_mateo: 'downtown san mateo', south_sf: 'ssf', redwood_city: 'rwc' },
-  smart: { 3478099: 'railroad square|santa rosa', 3478102: 'petaluma', 3478104: 'novato', 3478094: 'sts|santa rosa airport|sonoma airport|airport', 3478107: 'san rafael transit center|downtown san rafael' },
-  amtrak: { OKJ: 'jack london square|oakland jack london', SJC: 'san jose diridon|diridon', SAC: 'sac|sacramento valley|sac valley', DAV: 'uc davis', GAC: 'levis stadium amtrak|49ers amtrak', OAC: 'oakland coliseum|oakland airport', BKY: '4th street berkeley|university ave berkeley', EMY: 'emeryville amtrak', MTZ: 'martinez amtrak', FFV: 'vacaville|fairfield', SUI: 'fairfield|suisun city' },
-  ferry: { SFFT: 'ferry building|sf ferry|san francisco ferry|embarcadero ferry|pier 1', 7209: 'oakland ferry|jack london square ferry|jack london', 7208: 'alameda ferry|alameda', 7207: 'alameda point|alameda|seaplane', 7206: 'bay farm|alameda', LFT: 'larkspur landing|larkspur ferry', 7212: 'vallejo ferry|napa', 7211: 'craneway|rosie the riveter', AIFT: 'angel island state park', 7205: 'oyster point|ssf ferry', SFT: 'sausalito ferry', TFT: 'tiburon ferry' },
-  vta: { PS_METR: 'sjc|san jose airport|mineta|airport', PS_GRAM: 'levis stadium|49ers|great america park', PS_DIRD: 'sap center|san jose diridon|shark tank', 4748: 'downtown san jose|san jose state|sjsu', 4747: 'downtown san jose|san jose state|sjsu', PS_CONV: 'san jose convention center', PS_NASA: 'nasa ames', PS_MVTC: 'downtown mountain view|castro street' },
-  muni: { 'King & 2nd': 'ballpark|oracle park|giants|att park|2nd king', '4th & King': 'caltrain|4th king caltrain', 'Chase Center / UCSF': 'warriors|mission bay|arena|chase', 'Yerba Buena / Moscone': 'moscone center|sfmoma|museum of modern art|4th folsom', 'Union Square': 'market street|union square market st', 'Chinatown (Rose Pak)': 'chinatown|washington stockton', 'Embarcadero & Stockton': 'pier 39', 'Embarcadero & Bay': 'alcatraz|pier 33|alcatraz ferry', 'Embarcadero & Green': 'exploratorium|pier 15', "Fisherman's Wharf": 'pier 45|jones beach', 'Hyde & Beach': 'ghirardelli|aquatic park|maritime', 'Hyde & Lombard': 'lombard street|crooked street', '9th Ave & Irving': 'golden gate park|inner sunset|academy of sciences|de young', 'Carl & Hillway Ave': 'ucsf parnassus|ucsf hospital', 'Carl & Cole': 'cole valley|haight', 'Church & 18th': 'dolores park|mission dolores', '20th St': 'dolores park', Castro: 'castro theater', 'Market & Church': 'safeway', 'SF Zoo': 'san francisco zoo|46th wawona', 'SF State': 'sfsu|san francisco state university', Stonestown: 'stonestown galleria|20th winston', 'UCSF Medical Center': 'mission bay hospital', '3rd & 20th': 'dogpatch', 'Ocean Beach': 'judah la playa|the beach', 'Forest Hill': 'laguna honda', 'City College': 'ccsf', 'Powell & Market': 'cable car turnaround|cable cars|cable car', 'California & Drumm': 'cable car' },
+  bart: { SFIA: 'SFO Airport|SF Airport|San Francisco Airport|Airport', OAKL: 'Oakland Airport|OAK|Airport|International Airport', DBRK: 'Berkeley|Cal|UC Berkeley|Cal Berkeley|University of California|Berkeley Downtown|UC Campus', '12TH': 'Oakland|Downtown Oakland|Oakland Downtown|City Hall Oakland', '19TH': 'Uptown Oakland|Fox Theater|Paramount Theatre', MONT: 'Financial District|FiDi', POWL: 'Union Square|Downtown SF|Downtown San Francisco', CIVC: 'City Hall|UN Plaza|Asian Art Museum|Opera House|Symphony Hall', EMBR: 'Downtown SF',
+    MCAR: 'Temescal|Kaiser Oakland', COLS: 'Oakland Coliseum|Oracle Arena|Coliseum Stadium', WOAK: 'West Oakland', BERY: 'North San Jose|Berryessa San Jose', '16TH': 'Mission District', '24TH': 'Mission District', PHIL: 'Contra Costa Centre', WARM: 'South Fremont|Tesla', LAKE: 'Laney College|Oakland Chinatown', PCTR: 'Downtown Pittsburg', FTVL: 'Fruitvale Village', DUBL: 'East Dublin', BALB: 'City College' },
+  caltrain: { san_francisco: 'SF|San Francisco|SF Caltrain|Caltrain SF|4th Townsend|SoMa', sj_diridon: 'San Jose|Downtown San Jose|Downtown SJ|SJ|SAP Center|Shark Tank|Diridon', palo_alto: 'Stanford|Stanford University', '22nd_street': 'Dogpatch|Potrero', santa_clara: 'Santa Clara University|SCU', college_park: 'Bellarmine', hillsdale: 'Hillsdale Mall', california_ave: 'Cal Ave', san_mateo: 'Downtown San Mateo', south_sf: 'SSF', redwood_city: 'RWC' },
+  smart: { 3478099: 'Railroad Square|Santa Rosa', 3478102: 'Petaluma', 3478104: 'Novato', 3478094: 'STS|Santa Rosa Airport|Sonoma Airport|Airport', 3478107: 'San Rafael Transit Center|Downtown San Rafael' },
+  amtrak: { OKJ: 'Jack London Square|Oakland Jack London', SJC: 'San Jose Diridon|Diridon', SAC: 'Sac|Sacramento Valley|Sac Valley', DAV: 'UC Davis', GAC: 'Levi\'s Stadium Amtrak|49ers Amtrak', OAC: 'Oakland Coliseum|Oakland Airport', BKY: '4th Street Berkeley|University Ave Berkeley', EMY: 'Emeryville Amtrak', MTZ: 'Martinez Amtrak', FFV: 'Vacaville|Fairfield', SUI: 'Fairfield|Suisun City' },
+  ferry: { SFFT: 'Ferry Building|SF Ferry|San Francisco Ferry|Embarcadero Ferry|Pier 1', 7209: 'Oakland Ferry|Jack London Square Ferry|Jack London', 7208: 'Alameda Ferry|Alameda', 7207: 'Alameda Point|Alameda|Seaplane', 7206: 'Bay Farm|Alameda', LFT: 'Larkspur Landing|Larkspur Ferry', 7212: 'Vallejo Ferry|Napa', 7211: 'Craneway|Rosie the Riveter', AIFT: 'Angel Island State Park', 7205: 'Oyster Point|SSF Ferry', SFT: 'Sausalito Ferry', TFT: 'Tiburon Ferry' },
+  vta: { PS_METR: 'SJC|San Jose Airport|Mineta|Airport', PS_GRAM: 'Levi\'s Stadium|49ers|Great America Park', PS_DIRD: 'SAP Center|San Jose Diridon|Shark Tank', 4748: 'Downtown San Jose|San Jose State|SJSU', 4747: 'Downtown San Jose|San Jose State|SJSU', PS_CONV: 'San Jose Convention Center', PS_NASA: 'NASA Ames', PS_MVTC: 'Downtown Mountain View|Castro Street' },
+  muni: { 'King & 2nd': 'Ballpark|Oracle Park|Giants Ballpark|ATT Park|2nd King', '4th & King': 'Caltrain|4th King Caltrain', 'Chase Center / UCSF': 'Warriors Arena|Mission Bay|Arena|Chase', 'Yerba Buena / Moscone': 'Moscone Center|SFMOMA|Museum of Modern Art|4th Folsom', 'Union Square': 'Market Street|Union Square Market St', 'Chinatown (Rose Pak)': 'Chinatown|Washington Stockton', 'Embarcadero & Stockton': 'Pier 39', 'Embarcadero & Bay': 'Alcatraz|Pier 33|Alcatraz Ferry', 'Embarcadero & Green': 'Exploratorium|Pier 15', "Fisherman's Wharf": 'Pier 45|Jones Beach', 'Hyde & Beach': 'Ghirardelli|Aquatic Park|Maritime Museum', 'Hyde & Lombard': 'Lombard Street|Crooked Street', '9th Ave & Irving': 'Golden Gate Park|Inner Sunset|Academy of Sciences|de Young', 'Carl & Hillway Ave': 'UCSF Parnassus|UCSF Hospital', 'Carl & Cole': 'Cole Valley|Haight Street', 'Church & 18th': 'Dolores Park|Mission Dolores', '20th St': 'Dolores Park', Castro: 'Castro Theater', 'Market & Church': 'Safeway', 'SF Zoo': 'San Francisco Zoo|46th Wawona', 'SF State': 'SFSU|San Francisco State University', Stonestown: 'Stonestown Galleria|20th Winston', 'UCSF Medical Center': 'Mission Bay Hospital', '3rd & 20th': 'Dogpatch', 'Ocean Beach': 'Judah La Playa|The Beach', 'Forest Hill': 'Laguna Honda', 'City College': 'CCSF', 'Powell & Market': 'Cable Car Turnaround|Cable Cars|Cable Car', 'California & Drumm': 'Cable Car' },
 };
+
+// Railroads by the names people type, alone or with a station's: "fruitvale bart". The last two say only that no bus is meant.
+const RAILROAD = new Map([['bart', 'bart'], ['caltrain', 'caltrain'], ['smart', 'smart'], ['amtrak', 'amtrak'], ['muni', 'muni'], ['vta', 'vta'], ['ferry', 'ferry'], ['ferries', 'ferry'], ['boat', 'ferry'], ['boats', 'ferry'], ['train', ''], ['trains', '']]);
+/** Whether a text names no place, only a railroad or two. */
+export const railroads = text => { const q = words(text); return q.length > 0 && q.every(w => RAILROAD.has(w)); };
+
+// What stands on the map though no train stops there: other names, the place, how near and from which side it looks well, and whether one can walk to it.
+const SIGHTS = [['Golden Gate Bridge', 'GG Bridge', -122.4785, 37.8198, 13.6, -70], ['Bay Bridge', 'San Francisco Oakland Bay Bridge|Treasure Island|Yerba Buena Island', -122.3685, 37.8095, 13, -115], ['Richmond-San Rafael Bridge', '', -122.442, 37.9348, 13, -20], ['San Mateo Bridge', 'San Mateo Hayward Bridge', -122.21, 37.5982, 12.6, 0],
+  ['Dumbarton Bridge', '', -122.1172, 37.5068, 13.2, 0], ['Carquinez Bridge', '', -122.2259, 38.061, 14, 60], ['Benicia Bridge', 'Benicia Martinez Bridge', -122.1228, 38.041, 13.8, 60], ['Antioch Bridge', '', -121.7516, 38.0297, 13.4, 60], ['Sutro Tower', 'Twin Peaks', -122.4529, 37.7552, 14.6, 35], ['Transamerica Pyramid', '', -122.4028, 37.7952, 15.4, 30, true],
+  ['Salesforce Tower', 'Salesforce Park', -122.3969, 37.7898, 15.2, -30, true], ['Coit Tower', 'Telegraph Hill', -122.4058, 37.8024, 15.6, 20, true], ['Campanile', 'Sather Tower', -122.2578, 37.8721, 15.6, 60, true]].map(([name, also, lng, lat, zoom, turn, walk = false]) => ({ name, at: [lng, lat], zoom, turn, walk, ways: [name, ...also.split('|')].filter(Boolean).map((n, i) => [words(n), i && .25]) }));
 
 const FIRST = ['bart', 'caltrain', 'smart', 'amtrak', 'ferry', 'vta', 'muni']; // whose name stands for a place they share, and who comes first among equals
 
@@ -30,9 +41,11 @@ function index(systems) {
   const all = list.flatMap(sys => sys.stations.map((s, i) => {
     const order = FIRST.indexOf(sys.key);
     const names = [s[0], s[5]].filter(Boolean), called = CALLED[sys.key]?.[sys.key === 'muni' ? s[0] : s[3]]?.split('|') || [];
-    if (/san francisco/i.test(names.join())) called.push(names[0].replace(/south san francisco/i, 'ssf').replace(/san francisco/i, 'sf')); if (/^san jose/i.test(names[0])) called.push(names[0].replace(/san jose/i, 'sj'));
-    return { sys, i, name: s[0], p: [s[1], s[2]], rank: s[4], order, ways: [...names.map(n => [words(n), 0]), ...called.map(n => [words(n), .25])], group: null };
+    if (/san francisco/i.test(names.join())) called.push(names[0].replace(/south san francisco/i, 'SSF').replace(/san francisco/i, 'SF')); if (/^san jose/i.test(names[0])) called.push(names[0].replace(/san jose/i, 'SJ'));
+    return { sys, i, name: s[0], p: [s[1], s[2]], rank: s[4], order, ways: [...names.map(n => [words(n), 0]), ...called.map(n => [words(n), .25, n])], of: new Set([sys.key, words(sys.look.name).join(' '), { muni: 'muni metro', vta: 'light rail' }[sys.key]]), group: null };
   }));
+  let from = 0; // the lines that call at each, by the names people use: 'yellow line', 'n judah', 'capitol corridor'
+  for (const sys of list) { if (!['ferry', 'caltrain'].includes(sys.key)) for (const p of sys.patterns) { const l = line(sys, p.route), n = words(l.name); if (!/^Event/.test(l.id)) for (const i of p.stops) for (const x of [n, [...words(l.id), 'line'], n.slice(0, 2)]) if (x.length > 1) all[from + i].of.add(x.join(' ')); } from += sys.stations.length; }
   // One place: stations within 200 m of each other, or a little further apart under the same name. Corners count only under the same name.
   for (const a of all) {
     if (!a.group) a.group = [a];
@@ -81,19 +94,32 @@ function score(q, way, strict) {
   return sum;
 }
 
-/** The stations that best fit the text, best first. near: [lon, lat] puts closer ones first among equals; with no text it lists what is closest. */
+/** The other name by which a place was found, when its own does not say why: { by } the longest that fits. */
+function also(e, q, strict) {
+  if (score(q, e.ways[0], strict) < Infinity) return null; const [by] = e.ways.filter(w => w[2] && score(q, w, strict) < Infinity).map(w => w[2]).sort((a, b) => b.length - a.length); return by && { by };
+}
+
+/** The stations that best fit the text, best first. near: [lon, lat] puts closer ones first among equals; with no text it lists what is closest. by: another name than the sign's, by which one was found; loose: found only by forgiving slips. */
 export function search(systems, text, { near = null, max = 8 } = {}) {
-  const q = words(text || ''), all = index(systems), found = [];
-  if (!q.length) { if (!near) return []; for (const e of all) found.push([hav(near, e.p) * (e.rank > 1 ? 1.5 : 1), e]); }
-  else for (const strict of [true, false]) {
-    for (const e of all) { const s = Math.min(...e.ways.map(w => score(q, w, strict))); if (s < Infinity) found.push([s + [0, .06, .5][e.rank] + e.order * .025 + (near ? Math.min(.6, hav(near, e.p) / 1e5) : 0), e]); }
-    if (found.length) break; // forgive slips only when nothing fits as typed
+  const q = words(text || ''), all = index(systems), found = [], line = all.filter(e => e.of.has(q.join(' '))), rest = q.filter(w => !RAILROAD.has(w)), own = q.map(w => RAILROAD.get(w)).find(Boolean); let typed = null, exact = true;
+  if (!q.length || line.length) { // the closest; of a railroad or a line whose name was typed, when no place is given, the best known first
+    if (!q.length && !near) return []; for (const e of q.length ? line : all) found.push([hav(near || [-122.27, 37.81], e.p) * (e.rank > 1 ? 1.5 : 1) + (near ? 0 : e.rank * 1e6), e]);
+  } else for (const [q1, strict] of [[q, true], [rest, true], [q, false], [rest, false]]) { // as typed; without "BART"; and forgiving slips only when neither fits
+    if (!q1.length || (q1 === rest && rest.length === q.length)) continue;
+    for (const e of all) { const s = Math.min(...e.ways.map(w => score(q1, w, strict))); if (s < Infinity) found.push([s + [0, .06, .5][e.rank] + e.order * .025 + (near ? Math.min(.6, hav(near, e.p) / 1e5) : 0) + (q1 === rest && own && !e.group.some(x => x.sys.key === own) ? 9 : 0), e]); }
+    if (found.length) { typed = q1; exact = strict; break; }
   }
   found.sort((a, b) => a[0] - b[0]); const done = new Set(), out = [];
   for (const [s, e] of found) {
-    if (done.has(e.group) || (q.length && s > found[0][0] + 1.6)) continue; done.add(e.group);
+    if (done.has(e.group) || (q.length && !line.length && s > found[0][0] + 1.6)) continue; done.add(e.group);
     const main = found.filter(f => f[1].group === e.group && f[0] < s + .15).reduce((a, f) => f[1].order < a.order ? f[1] : a, e); // the larger railroad's name for a place they share
-    out.push({ sys: main.sys, i: main.i, name: main.name, others: e.group.filter(x => x !== main).sort((a, b) => a.order - b.order).map(x => ({ sys: x.sys, i: x.i })) }); if (out.length >= max) break;
+    out.push({ sys: main.sys, i: main.i, name: main.name, ...typed && also(e, typed, exact), ...!exact && { loose: true }, others: e.group.filter(x => x !== main).sort((a, b) => a.order - b.order).map(x => ({ sys: x.sys, i: x.i })) }); if (out.length >= max) break;
   }
   return out;
+}
+
+/** Sights that fit the text, best first: [{ name, at: [lon, lat], zoom, turn, walk, loose }]. */
+export function sights(text) {
+  const q = words(text || ''); if (!q.length) return []; const fit = strict => SIGHTS.map(e => [Math.min(...e.ways.map(w => score(q, w, strict))), e]).filter(x => x[0] < Infinity).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const l = fit(true); return l.length ? l : fit(false).map(e => ({ ...e, loose: true }));
 }

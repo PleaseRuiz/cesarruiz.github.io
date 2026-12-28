@@ -3,7 +3,6 @@ import { html, fill } from './dom.js';
 import { ago, dated } from './words.js';
 import { serviceDay } from '../lib/time.js';
 import { SYSTEMS } from '../lib/look.js';
-import { RELAY } from '../settings.js';
 
 const out = (url, text) => html`<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
 const SOURCE = { BART: "BART's open departures board, read every 30 seconds", 'BART trips': "BART's open trip feed, read every 30 seconds", Amtraker: 'positions from Amtraker, read every 3 minutes', 511: '511.org' };
@@ -16,6 +15,7 @@ function ends(sys, t) {
 
 /** systems: Map of those loaded; feeds: lib/live.js; t: the real time. */
 export function about(root, { systems, feeds, t, look }) {
+  const region = feeds.relay && ['caltrain', 'smart', 'muni', 'vta', 'ferry'].some(key => feeds.status(key).state === 'live');
   const rows = SYSTEMS.map(({ key, name }) => {
     const sys = systems.get(key), { state, source, at } = feeds.status(key);
     return html`<tr><th scope="row">${name}</th><td>${!sys ? 'Not loaded' : state === 'live' ? html`<b class="live">Live</b>, ${SOURCE[source]}. Last heard ${ago(Math.max(0, t - at))}.` : html`<b>Timetable</b>${ends(sys, t)}`}</td></tr>`;
@@ -31,11 +31,11 @@ export function about(root, { systems, feeds, t, look }) {
     <h3>Getting around</h3>
     <p>Drag to move, pinch or scroll to come closer, and drag with two fingers or the right mouse button to turn and tilt. On a keyboard, press / to search and Escape to close. While riding along, plus and minus change the distance.</p>
     <h3>Whose trains, whose data</h3>
-    <p>Timetables are the ones BART, Caltrain, SMART, Amtrak, Capitol Corridor, Gold Runner, the SFMTA, VTA, Golden Gate Ferry and San Francisco Bay Ferry publish for apps. Live reports come from BART's own open data and from Amtraker (${out('https://amtraker.com', 'amtraker.com')}), a volunteer project whose data is open under the ${out('https://opendatacommons.org/licenses/by/1-0/', 'Open Data Commons Attribution License')}. ${RELAY ? 'Caltrain, SMART, Muni, VTA and the ferries report through 511.org.' : 'Everything else follows its timetable.'} The San Francisco Bay Ferry timetable is made available under the same license.</p>
+    <p>Timetables are the ones BART, Caltrain, SMART, Amtrak, Capitol Corridor, Gold Runner, the SFMTA, VTA, Golden Gate Ferry and San Francisco Bay Ferry publish for apps. Live reports come from BART's own open data and from Amtraker (${out('https://amtraker.com', 'amtraker.com')}), a volunteer project whose data is open under the ${out('https://opendatacommons.org/licenses/by/1-0/', 'Open Data Commons Attribution License')}. ${region ? 'Caltrain, SMART, Muni, VTA and the ferries report through 511.org.' : feeds.relay ? 'Caltrain, SMART, Muni, VTA and the ferries can report through 511.org. Nothing comes in from there right now, so they follow their timetables.' : 'Everything else follows its timetable.'} The San Francisco Bay Ferry timetable is made available under the same license.</p>
     <h3>The map</h3>
     <p>© ${out('https://www.openstreetmap.org/copyright', 'OpenStreetMap contributors')} and Overture Maps Foundation. Heights: U.S. Geological Survey and NOAA, by way of Mapzen's terrain tiles. Drawn with MapLibre. Lettering: Barlow.</p>
     <h3>Your privacy</h3>
-    <p>This page has no accounts, ads or trackers. Where you are is used on your own device and sent to nobody. This browser keeps the stations you opened last, the colors, the railroads you hid, and a copy of the page for when there is no connection. Live reports are fetched from ${RELAY ? "BART, Amtraker and this map's own relay" : 'BART and Amtraker'}, which see your internet address, as any website does.</p>
+    <p>This page has no accounts, ads or trackers. Where you are is used on your own device and sent to nobody. This browser keeps the stations you opened last, the colors, the railroads you hid, and a copy of the page for when there is no connection. Live reports are fetched from ${feeds.relay ? "BART, Amtraker and this map's own relay" : 'BART and Amtraker'}, which see your internet address, as any website does.</p>
     <h3>Not official</h3>
     <p>This is a personal project. No transit agency made, approved or checked it, and their names are here only to say whose trains these are. The agencies give their data as is, without any warranty, and neither they nor their employees, officers, directors and agents are liable for any use of it or of this map. Before you run for a train, check with the railroad.</p>
     ${systems.get('muni')?.note && html`<h3>San Francisco's notice</h3><p>${systems.get('muni').note}</p>`}`);

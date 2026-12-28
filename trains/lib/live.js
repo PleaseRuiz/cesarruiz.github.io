@@ -290,6 +290,12 @@ const way = (a, b) => (Math.atan2((b[0] - a[0]) * Math.cos(a[1] * RAD), b[1] - a
 
 // ---- Asking, politely ------------------------------------------------------------------------------------------
 
+/** The relay's address, however it was typed into settings.js: only the site counts, and it is https (but for one on your own computer). '' when there is none. */
+export function site(typed) {
+  const s = typed.trim(); if (!s) return '';
+  try { const { hostname, host } = new URL(/^\w+:\/\//.test(s) ? s : 'https://' + s); return `http${hostname === 'localhost' ? '' : 's'}://${host}`; } catch { return ''; }
+}
+
 /**
  * Fetch live reports and keep every system's `live` up to date. now() is the real time, whatever moment the map shows.
  * Each job lists its ways to ask, best first. A way that fails rests for longer and longer (up to 15 minutes) and the next takes over;
@@ -303,7 +309,7 @@ export function liveFeeds({ systems, now, changed, told = () => {}, relay = RELA
     if (!r.ok) throw Error('HTTP ' + r.status);
     return as === 'json' ? r.json() : parse(new Uint8Array(await r.arrayBuffer()));
   };
-  const via = (source, every, read) => ({ source, every, read, fails: 0, rest: 0 }), base = relay && relay.replace(/\/$/, '');
+  const via = (source, every, read) => ({ source, every, read, fails: 0, rest: 0 }), base = site(relay);
   const jobs = [
     { keys: ['bart'], keep: 240, ways: [
       base && via('BART trips', 30, async ([sys]) => [[sys, tripFeed(sys, await ask(base + '/bart'), now())]]),
@@ -348,6 +354,7 @@ export function liveFeeds({ systems, now, changed, told = () => {}, relay = RELA
   }
 
   return {
+    relay: base,
     start() { if (timer === null) { timer = setInterval(tick, 1000); tick(); } },
     stop() { clearInterval(timer); timer = null; },
     want(key, wanted) {

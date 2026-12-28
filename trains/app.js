@@ -8,7 +8,7 @@ import { at as along } from './lib/geo.js';
 import { bundles } from './lib/bundles.js';
 import { liveFeeds } from './lib/live.js';
 import { serviceAlerts } from './lib/alerts.js';
-import { search, words } from './lib/search.js';
+import { search, sights as seen, railroads, words } from './lib/search.js';
 import { json } from './lib/get.js';
 import { makeScene } from './map/scene.js';
 import { trainsLayer } from './map/trains.js';
@@ -129,6 +129,8 @@ const free = () => { const p = pads(); const drawn = across() <= 1040 && cards.l
 /** How far the middle of the free part lies from the middle the map aims at. */
 const aside = () => { const [l, t, r, b] = free(), p = scene.map.getPadding(); return [(l + r) / 2 - (p.left + across() - p.right) / 2, (t + b) / 2 - (p.top + down() - p.bottom) / 2]; };
 function flyTo(p, zoom) { const { map } = scene; if (map && p) map.flyTo({ center: p, zoom: Math.max(zoom, Math.min(map.getZoom(), 16)), pitch: Math.max(map.getPitch(), 50), offset: aside(), duration: still ? 0 : 2200, essential: true }); }
+/** Flies to a sight that is no station, to the side it looks well from. */
+function sight({ name, at, zoom, turn }) { const { map } = scene; if (!map) return word(bare); fold(); if (cards.length) shut(); map.flyTo({ center: at, zoom, bearing: turn, pitch: 62, offset: aside(), duration: still ? 0 : 2600, essential: true }); tell(`${name}, on the map.`); }
 /** Flies to what a card is about. */
 function visit(c) { if (c.kind === 'train' && !trains.spot(c.run)) trains.frame(clock.now(), { picked: c.run }); /* its railroad has only just come: it has no place before its first picture */ if (c.kind !== 'trip') flyTo(subject(c), c.kind === 'train' ? 14.6 : 13.6); else if (trip.journey) seeTrip(trip.journey); }
 /** Slides the map over if a panel hides what the card is about. */
@@ -170,7 +172,7 @@ function widen() { const x = Math.min(1, (performance.now() - boarded) / (still 
 const at = d => ({ sys: systems.get(d.sys), i: +d.i });
 const press = {
   system: d => toggle(d.key), shut, back, notices: () => open({ kind: 'notices' }, { alone: true }), home: () => home(),
-  scenic() { if (!scene.map) return word(bare); const run = scenic(runs, trains.spot, clock.now(), press.last, root.dataset.look === 'night'); if (!run) return word('No train to ride right now.'); press.last = run; fold(); board(run); }, last: null,
+  scenic() { if (!scene.map) return word(bare); const run = scenic(runs, clock.now(), press.last, root.dataset.look === 'night'); if (!run) return word('No train to ride right now.'); press.last = run; fold(); board(run); }, last: null,
   about() { about($('about'), { systems, feeds, t: clock.real(), look }); $('about').showModal(); $('about').querySelector('.text').scrollTop = 0; }, unabout: () => $('about').close(),
   station: d => open({ kind: 'station', ...at(d) }), run: d => { const run = runBy(d.key); if (run) open({ kind: 'train', run }); },
   ride: () => scene.map ? board(front().run) : word(bare), alight, zoom() { if (!scene.map) return word(bare); const { run } = front(); if (off.has(run.sys.key)) toggle(run.sys.key); visit({ kind: 'train', run }); },
@@ -194,9 +196,15 @@ const find = finder({
   input: $('find'), list: $('found'), opened() { $('plate').classList.add('searching'); body.classList.add('searching'); }, closed() { $('find').value = ''; $('plate').classList.remove('searching'); body.classList.remove('searching'); },
   options(text) {
     const near = middle(), go = r => open({ kind: 'station', sys: r.sys, i: r.i, others: r.others }, { alone: true, fly: true }), own = (name, note, act) => ({ apart: true, body: html`<span><b class="to">${name}</b><small>${note}</small></span>`, go: act });
-    const two = /^\s*(?:from\s+)?(.+?)\s+to\s+(.+)$/i.exec(text), ends = two && [two[1], two[2]].map(s => search(loaded(), s, { near, max: 1 })[0]);
-    const both = ends?.[0] && ends[1] && own(`${ends[0].sys.stations[ends[0].i][0]} to ${ends[1].sys.stations[ends[1].i][0]}`, 'Plan this trip', () => { trip.ends.from = ends[0]; trip.ends.to = ends[1]; open({ kind: 'trip' }, { alone: true }); trip.plan(); });
-    if (words(text).length) return [both, ...stations(loaded(), text, near, go)].filter(Boolean);
+    const list = s => stations(loaded(), s, near, go, 7, { see: sight }), end = s => { const [r] = search(loaded(), s, { near, max: 1 }), v = (!r || r.loose) && seen(s).find(x => x.walk && !(r && x.loose)); return v ? { at: v.at, name: v.name } : r; }, label = p => p.sys ? p.sys.stations[p.i][0] : p.name;
+    const between = (from, to) => { trip.ends.from = from; trip.ends.to = to; open({ kind: 'trip' }, { alone: true }); trip.plan(); };
+    // "Fruitvale to SFO"; "to SFO" and "how do I get to SFO" leave the start open; "ferry to Sausalito" says which landing is meant, and nothing about the start.
+    const parts = text.replace(/\s+to\s*$/i, '').split(/(?:^|\s+)to\s+/i), start = parts[0].replace(/^\s*from\s+/i, ''), goal = parts.length > 1 && parts[parts.length - 1].trim(), by = railroads(start) && start;
+    if (goal) {
+      const from = by || !start.trim() ? null : end(start), to = (by && end(`${by} ${goal}`)) || end(goal);
+      if (to) return from ? [own(`${label(from)} to ${label(to)}`, 'Plan this trip', () => between(from, to))] : [own(`Trip to ${label(to)}`, 'Choose where it starts', () => between(null, to)), ...list(by && end(`${by} ${goal}`) ? `${by} ${goal}` : goal)];
+    } else if (start !== parts[0]) { const from = end(start); if (from) return [own(`Trip from ${label(from)}`, 'Choose where it ends', () => between(from, null)), ...list(start)]; }
+    if (words(text).length) return list(start);
     return [own('Plan a trip', 'From one station to another', () => open({ kind: 'trip' }, { alone: true })), !framed && navigator.geolocation && own('Near me', 'The stations closest to you', () => locate(p => { const [r] = search(loaded(), '', { near: p, max: 1 }); if (r && !ride.run) go(r); })), ...stations(loaded(), '', near || [-122.27, 37.81], go, 5, { first: recent() })].filter(Boolean);
   },
 });
