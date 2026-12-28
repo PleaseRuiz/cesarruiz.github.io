@@ -1,0 +1,12 @@
+<!doctype html><meta charset=utf-8><link rel=stylesheet href=/trains/vendor/maplibre-gl.css><style>
+@font-face{font-family:BC;src:url(/trains/vendor/fonts/barlow-condensed-latin-600-normal.woff2);font-weight:600}@font-face{font-family:B;src:url(/trains/vendor/fonts/barlow-latin-500-normal.woff2);font-weight:500}
+html,body,#map{margin:0;height:100%;background:#4698b5}#map{position:fixed;inset:0}.maplibregl-control-container{display:none}
+#t{position:fixed;z-index:9;left:56px;top:48px;color:#fff;width:440px}#t h1{font:600 104px/.92 BC;margin:0;letter-spacing:-.5px}#t p{font:500 27px/1.32 B;margin:20px 0 0;max-width:400px}</style>
+<div id=map></div><div id=t><h1>Bay Area trains</h1><p>Every train, tram, cable car and ferry, moving on a 3D map</p></div><script src=/trains/vendor/maplibre-gl.js></script><script type=module>
+import { SYSTEMS } from '/trains/lib/look.js'; import { system, runsOn, out } from '/trains/lib/engine.js'; import { bundles } from '/trains/lib/bundles.js'; import { trainsLayer } from '/trains/map/trains.js'; import { makeScene } from '/trains/map/scene.js'; import { landmarksLayer } from '/trains/map/landmarks.js';
+const sys = await Promise.all(SYSTEMS.map(async l => system(l, await (await fetch('/trains/data/' + l.key + '.json')).json())));
+const scene = window.scene = await makeScene('map', { base: '/trains/scenery/', still: true, narrow: false, terrain: true }), map = window.map = scene.map, b = bundles(sys); scene.draw(b, sys);
+const marks = landmarksLayer({ map, height: scene.height }), trains = trainsLayer({ map, bundle: b, height: p => Math.max(scene.height(p), marks.deck(p)), still: true }); map.addLayer(trains.layer, scene.slots.trains); map.addLayer(marks.layer, scene.slots.landmarks);
+const t = Date.UTC(2026, 11, 30, 1, 20) / 1000, runs = sys.flatMap(s => out(runsOn(s, t), t)); runs.forEach(r => { r.live = true; }); trains.set(runs); window.runs = runs;
+window.mood = m => { scene.mood(m); trains.mood(m); marks.mood(m); }; (function f() { trains.frame(t, {}); requestAnimationFrame(f); })(); scene.home({ duration: 0, padding: { left: 420, top: 0, right: 0, bottom: 0 } }); window.home = { c: map.getCenter().toArray(), z: map.getZoom(), p: map.getPitch(), b: map.getBearing() }; window.ready = true;
+</script>

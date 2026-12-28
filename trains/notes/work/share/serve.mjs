@@ -1,0 +1,3 @@
+import http from 'http'; import fs from 'fs'; import path from 'path';
+const R='/home/user/cesarruiz.github.io/', S='/tmp/claude-0/s/943567885707/scratchpad/look', type={js:'text/javascript',mjs:'text/javascript',html:'text/html',css:'text/css',json:'application/json'};
+http.createServer((q,r)=>{ const u=path.normalize(decodeURIComponent(q.url.split('?')[0])); fs.readFile(u.startsWith('/trains/')?R+u:S+u,(e,b)=>{ if(e){r.writeHead(404);return r.end();} r.writeHead(200,{'content-type':type[u.split('.').pop()]||'application/octet-stream','cache-control':'no-store'}); r.end(b);});}).listen(8134);
