@@ -4,8 +4,9 @@ A pack is: the 4 bytes 'BAY1', the header's length (4 bytes, little endian), a J
 then the tiles one after another; offsets count from the end of the header. map/packs.js reads them.
 scenery/index.json lists every set of tiles: {set: {type, tileSize, minzoom, maxzoom, bounds, split, packs: {key: [file, bytes]}, ...}}.
 Tiles at zooms below `split` are all in pack 'o' (the overview); deeper tiles are in the pack named after the tile at zoom `split` above them.
+A pack's file name ends in a few letters worked out from its content, so a changed pack has a new address and browsers may keep the old one for good.
 """
-import json, os, struct
+import hashlib, json, os, struct
 
 
 def write(folder, name, tiles, *, split, **facts):
@@ -25,10 +26,11 @@ def write(folder, name, tiles, *, split, **facts):
             head[k] = [at, len(data)]
             at += len(data)
         h = json.dumps(head, separators=(',', ':')).encode()
-        file = f"{name}/{key.replace('/', '-')}.pack"
+        body = b'BAY1' + struct.pack('<I', len(h)) + h + b''.join(d for _, d in group)
+        file = f"{name}/{key.replace('/', '-')}-{hashlib.sha256(body).hexdigest()[:8]}.pack"
         with open(os.path.join(folder, file), 'wb') as f:
-            f.write(b'BAY1' + struct.pack('<I', len(h)) + h + b''.join(d for _, d in group))
-        listed[key] = [file, 8 + len(h) + at]
+            f.write(body)
+        listed[key] = [file, len(body)]
     path = os.path.join(folder, 'index.json')
     index = json.load(open(path)) if os.path.exists(path) else {}
     zs = [z for z, _, _ in tiles]

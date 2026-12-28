@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><title>Bay Area trains</title>
+<clipPath id="c"><rect width="512" height="512" rx="104"/></clipPath>
+<g clip-path="url(#c)" fill="none" stroke-linejoin="round">
+<path d="M0 0h512v512H0z" fill="#efe8d8"/>
+<path d="M70-10C54 90 150 130 176 226c20 76 40 166 140 226 50 30 80 50 90 80h120V420C440 380 396 300 372 214 346 126 270 70 256-10z" fill="#a9d3df"/>
+<g stroke-width="62">
+<path d="M-20 372H48L228 192H346L406 132V-20" stroke="#e3241b"/>
+<path d="M-20 440H76L256 260H532" stroke="#ffcb05"/>
+<path d="M-20 508H104L284 328H346L406 388V532" stroke="#0b5fae"/>
+</g></g></svg>
