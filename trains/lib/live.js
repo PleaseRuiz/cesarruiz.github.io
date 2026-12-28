@@ -186,10 +186,12 @@ export function tripFeed(sys, { time, updates }, now) {
 const AMTRAK = { SKN: 'Stockton', SKT: 'Stockton Cabral', ACA: 'Antioch-Pittsburg', LOD: 'Lodi' }; // stations the Gold Runner's timetable numbers its own way
 const when = s => s ? Date.parse(s) / 1000 : NaN;
 
-export function amtraker(sys, json, now) {
-  const spot = new Map(sys.stations.flatMap((s, i) => [[s[3], i], [s[0], i]])), trips = new Map(), near = new Map(), all = runsOn(sys, now); let newest = 0;
+/** was: what the last answers said of each train, for the same railroad; kept by whoever asks. */
+export function amtraker(sys, json, now, was = new Map()) {
+  const spot = new Map(sys.stations.flatMap((s, i) => [[s[3], i], [s[0], i]])), trips = new Map(), near = new Map(), all = runsOn(sys, now), made = []; let newest = 0;
   for (const t of Object.values(json).flat()) {
     if (!t?.stations || t.provider !== 'Amtrak' || !t.updatedAt) continue; // never updated: only its timetable
+    made.push(when(t.updatedAt) || 0);
     const calls = new Map(t.stations.map(s => [spot.get(AMTRAK[s.code] || s.code), s])); calls.delete(undefined);
     let run, k0, best = 14400; // the run of that number that was due at the same station at nearly the same moment: this settles which day's train it is
     for (const r of all) if (r.trip[1] === t.trainNum) for (let k = 0; k < r.D.length; k++) {
@@ -201,29 +203,41 @@ export function amtraker(sys, json, now) {
     let time = when(t.lastValTS); if (time > now + 180) time -= Math.ceil((time - now - 180) / 3600) * 3600;
     if (!run || !(time > now - 900)) continue;
     newest = Math.max(newest, time);
-    const stops = [], gone = [], n = run.D.length; let i = 0;
+    const stops = [], n = run.D.length, pd = run.pat.d, [off, d] = nearest(run.track, [t.lon, t.lat]), mps = (t.velocity || 0) * .447, id = run.key; let i = 0, way;
     run.pat.stops.forEach((st, k) => {
       const s = calls.get(st); if (!s) return;
       const arr = when(s.arr || s.dep), dep = when(s.dep || s.arr); if (!(arr || dep)) return;
-      stops.push({ k, arr: k ? arr : undefined, dep }); if (s.status === 'Departed') { gone.push(k); i = k + 1; }
+      stops.push({ k, arr: k ? arr : undefined, dep }); if (s.status === 'Departed') i = k + 1;
     });
-    const there = [t.lon, t.lat], [off, d] = nearest(run.track, there), pd = run.pat.d;
-    // Between two stations the position is worth more than the times: make the leg pass through it.
-    const mps = (t.velocity || 0) * .447, here = stops.find(s => s.k === i);
-    if (off < 800 && here && Math.abs(d - pd[i]) < 500 && mps < 3) { if (i) here.arr = Math.min(here.arr, time); here.dep = Math.max(here.dep, now + 60); } // standing at the platform
-    else if (off < 800 && i > 0 && i < n && d > pd[i - 1] + 200 && d < pd[i] - 200) {
-      const f = (d - pd[i - 1]) / (pd[i] - pd[i - 1]), left = (1 - f) * (run.prof[2 * i] - run.prof[2 * i - 1]), last = stops.find(s => s.k === i - 1);
-      // Timetables leave spare minutes before big stations: a train going fast gets there early and waits.
-      const eta = here?.arr > time + .7 * left && here.arr < time + 1.8 * left + 120 ? here.arr : time + left, arr = mps > 25 ? Math.min(eta, time + (pd[i] - d) / .85 / mps) : eta;
-      if (here) { here.arr = arr; here.dep = Math.max(here.dep, arr + 60); } else stops.push({ k: i, arr });
-      if (last) { last.dep = time - f * (arr - time) / (1 - f); delete last.arr; } else stops.push({ k: i - 1, dep: time - f * (arr - time) / (1 - f) });
+    const at = k => stops.find(s => s.k === k), old = was.get(id), same = old && Math.abs(old.d - d) < 350 && mps < 3; // same: it stood there before
+    const since = same || old?.time === time ? old.since : time; was.set(id, { time, since, d }); const from = since < time - 100 ? Math.min(now, time + 300) : time; // from: until when it stands, if it does
+    if (off < 800) {
+      if (i < n - 1 && at(i) && d > pd[i] + 100 && mps > 3) { at(i).dep = Math.min(at(i).dep, time - (d - pd[i]) / mps); at(i).arr = Math.min(at(i).arr, at(i).dep - 30); i++; } // it has left, though the list does not say so yet
+      const here = at(i), last = at(i - 1), left = pd[i] - d;
+      if (here && Math.abs(left) < 500 && (mps < 3 || left > 0)) { // standing at the platform, or rolling up to it. Half of them leave within two minutes; one that has stood there for two reports stays until a report says otherwise
+        if (i) here.arr = Math.min(here.arr, time); here.dep = Math.max(here.dep, from + 110);
+      } else if (i > 0 && i < n && d >= pd[i - 1] - 500 && left > 200) {
+        // Between two stations: it goes on at the speed it had (over 653 reports nothing foretold the next three minutes better), or, if it stood, sets off before long. What then remains goes by the timetable's pace, or Amtrak's own forecast where that can be true.
+        const long = pd[i] - pd[i - 1], drive = run.prof[2 * i] - run.prof[2 * i - 1], f = Math.max(.001, (d - pd[i - 1]) / long), rest = (1 - f) * drive, fast = mps > 25 ? time + left / .85 / mps : Infinity;
+        const t1 = mps < .5 ? from + 60 : time, d1 = Math.max(d, pd[i - 1]), d2 = Math.min(d1 + (time + 300 - t1) * (mps < .5 ? 14 : Math.max(8, .93 * mps)), pd[i] - 50);
+        const arr = Math.max(Math.min(here?.arr > time + .7 * rest && here.arr < time + 1.8 * rest + 120 ? here.arr : time + rest, fast), t1 + (d2 - d1) / 45 + (pd[i] - d2) / long * drive / 1.2, left < 2500 ? time + left / Math.max(6, mps) : 0), t2 = Math.min(time + 300, arr - 45); // close to a station it speeds up no more
+        if (here) { here.arr = arr; here.dep = Math.max(here.dep, arr + 120); } else stops.push({ k: i, arr });
+        const gone = last?.dep < time - 5 && d > pd[i - 1] + 100 ? last.dep : Math.min(time - f * (arr - time) / (1 - f), time - 5); if (last) { last.dep = gone; last.arr = Math.min(last.arr ?? gone, gone); } else stops.push({ k: i - 1, dep: gone });
+        if (t2 > t1 + 10 && d2 >= d1) way = { k: i, t1, d1, t2, d2: Math.min(d2, d1 + (t2 - t1) * Math.max(14, mps)) };
+      }
     }
     if (!stops.length) continue;
-    const away = Math.max((stops[0].dep || stops[0].arr) - now, now - (stops[stops.length - 1].arr || stops[stops.length - 1].dep), 0), id = run.trip[0];
-    if (near.has(id) && near.get(id) <= away) continue; // the same train yesterday and today: the one on the map now
-    near.set(id, away); trips.set(id, { stops: stops.sort((a, b) => a.k - b.k), date: run.ymd, time });
+    stops.sort((a, b) => a.k - b.k).forEach((s, m) => { // Amtrak's forecasts lag behind: from stop to stop it takes the timetable's time, or that of a train in a great hurry
+      const b = stops[m - 1]; if (!(b?.k === s.k - 1 && s.k > i && b.dep && s.arr)) return;
+      const arr = Math.max(s.arr, b.dep + Math.min(run.prof[2 * s.k] - run.prof[2 * s.k - 1], (pd[s.k] - pd[b.k]) / 27 + 30)); if (s.dep) s.dep = Math.max(s.dep, arr); s.arr = arr;
+    });
+    const away = Math.max((stops[0].dep || stops[0].arr) - now, now - (stops[stops.length - 1].arr || stops[stops.length - 1].dep), 0), no = run.trip[0];
+    if (near.has(no) && near.get(no) <= away) continue; // the same train yesterday and today: the one on the map now
+    near.set(no, away); trips.set(no, { stops, date: run.ymd, time, way });
   }
-  return { time: newest || now, trips };
+  // Amtraker renews its answer every three minutes and has it out within one more: the best time to ask again.
+  const last = made.sort((a, b) => a - b)[made.length >> 1] + 50, ask = last + 180 * Math.ceil((now + 120 - last) / 180);
+  return { time: newest || now, trips, ...(ask && { ask }) };
 }
 
 // ---- 511's vehicles: Caltrain, SMART, Muni, VTA, ferries -------------------------------------------------------
@@ -315,7 +329,7 @@ export function liveFeeds({ systems, now, changed, told = () => {}, relay = RELA
       base && via('BART trips', 30, async ([sys]) => [[sys, tripFeed(sys, await ask(base + '/bart'), now())]]),
       via('BART', 30, async ([sys]) => { const json = await ask(`${BART}etd.aspx?cmd=etd&orig=ALL&key=${BART_KEY}&json=y`, 'json'); await told(boardTime(json.root)); return [[sys, reader(sys, 'board', bartBoard)(json, now())]]; }),
     ] },
-    { keys: ['amtrak'], keep: 900, ways: [via('Amtraker', 180, async ([sys]) => [[sys, amtraker(sys, await ask(AMTRAKER, 'json'), now())]])] },
+    { keys: ['amtrak'], keep: 900, ways: [via('Amtraker', 180, async ([sys]) => { const json = await ask(AMTRAKER, 'json'); return [[sys, reader(sys, 'trains', s => { const was = new Map(); return (json, t) => amtraker(s, json, t, was); })(json, now())]]; })] },
     { keys: ['caltrain', 'smart', 'muni', 'vta', 'ferry'], keep: 300, ways: [base && via('511', 66, async list => {
       const feed = await ask(base + '/rest'); return list.map(sys => [sys, reader(sys, 'vehicles', vehicles)(feed, now())]);
     })] },
@@ -330,7 +344,7 @@ export function liveFeeds({ systems, now, changed, told = () => {}, relay = RELA
     for (const w of job.ways) {
       if (w.rest > start) continue;
       try {
-        const got = await w.read(list); w.fails = 0; job.due = now() + w.every;
+        const got = await w.read(list), { ask } = got[0]?.[1] || {}; w.fails = 0; job.due = ask ? ask + 20 * Math.random() : now() + w.every;
         if (timer !== null) for (const [sys, { time, trips }] of got) if (on.has(sys.key) && sysOf(sys.key) === sys) {
           // Up but empty while trains should be out: that says nothing about them.
           set(sys, trips.size || !out(runsOn(sys, now()), now()).length ? { time, source: w.source, trips } : null);

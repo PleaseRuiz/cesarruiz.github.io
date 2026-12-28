@@ -19,10 +19,10 @@ export function rider({ map, spot, height, still = false, dragged = () => {}, do
 
   /** The view this train asks for, given its speed on the screen (metres a second, times the speed of the clock). */
   function aim(s, v) {
-    const { cars, long: each, style } = vehicle(run), sea = style === 'ferry', zoom = 16.5 + (sea ? .3 : clamp(Math.log2(130 / (cars * each)), 0, .9)) - .35 * Math.min(1, v / 30) - .95 * Math.log2(1 + Math.max(0, v - 35) / 35) - Math.log2(far), ahead = clamp(240 + v * 2, 240, 4000);
+    const { cars, long: each, style } = vehicle(run), sea = style === 'ferry', zoom = 16.85 + (sea ? .6 : .5 * clamp(Math.log2(170 / (cars * each)), 0, 2.9)) - .35 * Math.min(1, v / 30) - .95 * Math.log2(1 + Math.max(0, v - 35) / 35) - Math.log2(far), ahead = clamp(240 + v * 2, 240, 4000);
     const a = at(run.track, s.d - ahead / 6).p, b = at(run.track, s.d + ahead).p, long = hav(a, b);
     const heading = still ? 0 : long < 70 ? cam?.heading ?? 0 : Math.atan2((b[0] - a[0]) * Math.cos(a[1] * RAD), b[1] - a[1]) / RAD; // at the end of the line, keep looking the way it came
-    return { zoom: clamp(zoom, 9.5, map.getMaxZoom()), heading, tilt: still ? 40 : clamp(74 - (15.5 - zoom) * 4, 46, sea ? 76 : 74), ground: height(s.p), room: { ferry: .2, tram: .65, pcc: .65 }[style] || 1 }; // flat enough for the horizon. On the water nothing stands in the way, and along a street little
+    return { zoom: clamp(zoom, 9.5, map.getMaxZoom()), heading, tilt: still ? 40 : clamp(74 - (15.5 - zoom) * 4, 46, sea ? 76 : 74), ground: height(s.p), room: { ferry: .2, tram: .35, pcc: .35, dmu: .35, cable: .7 }[style] || 1 }; // flat enough for the horizon. On the water nothing stands in the way, and along a street little
   }
 
   /** The flattest look that still clears the hills and houses between the camera and the train. */
@@ -30,7 +30,7 @@ export function rider({ map, spot, height, still = false, dragged = () => {}, do
     const away = map.transform.cameraToCenterDistance * scale(s.p, c.zoom), e = Math.sin(c.heading * RAD), n = Math.cos(c.heading * RAD); let need = Math.cos(tilt * RAD);
     for (const f of [.3, .6, 1]) {
       const back = f * away * Math.sin(tilt * RAD), g = height([s.p[0] - e * back / (M * Math.cos(s.p[1] * RAD)), s.p[1] - n * back / M]);
-      need = Math.max(need, (g + (28 + 70 * f) * c.room - c.ground) / (f * away));
+      need = Math.max(need, (g + (28 + 70 * f) * c.room * Math.min(1, away / 450) - c.ground) / (f * away));
     }
     return Math.acos(Math.min(.94, need)) / RAD;
   }

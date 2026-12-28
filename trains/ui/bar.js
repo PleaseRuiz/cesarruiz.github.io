@@ -9,7 +9,7 @@ import { where } from '../lib/engine.js';
 /** when: what the map shows, if it is not now: ['5:31 PM', 'Dec 22, 60×'] */
 export function rideBar(run, t, when) {
   const d = doing(run, t);
-  return html`<div class="line" style="${band(line(run.sys, run.pat.route).color)}"><b>${title(run)}</b><small>${subtitle(run)}</small></div>
+  return html`<div class="line" style="${band(line(run.sys, run.pat.route).color)}"><b>${title(run)}</b>${!title(run).startsWith(subtitle(run)) && html`<small>${subtitle(run)}</small>`}</div>
     <div class="to-come"><small>${d.what}</small><div class="sign">${d.name}</div>${when && html`<small class="at">${when.filter(Boolean).map((s, n) => html`${n > 0 && ', '}<span>${s}</span>`)}</small>`}</div>${bignum(d, t)}<button data-do="alight" data-id="alight">Stop</button>`;
 }
 

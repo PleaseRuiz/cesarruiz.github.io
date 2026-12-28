@@ -335,7 +335,7 @@ void main() {
     float s = mix(E.y * .4, D.w, uSee.z); own = within(y, -s, s, fy); if (!live) { float hem = max(.3, .11 * E.y * (1. - uSee.z)); own -= within(y, -s + hem, s - hem, fy); } own = max(own, 0.);
   } else if (what == ${MATERIAL.GLASS}) { glass = 1.; glow = .1; } else if (what == ${MATERIAL.DARK}) { body = dark; own = (1. - uSee.z) * step(.6, n.z); } else if (what == ${MATERIAL.LINE}) own = 1.;
   c = mix(mix(body, paint, own), pane, glass);
-  float shade = .64 + .42 * max(0., dot(n, vec3(-.447, .497, .745))); vec3 cold = vec3(.17, .20, .29);
+  float shade = .64 + .42 * max(0., dot(n, vec3(-.447, .497, .745))); vec3 cold = (bits & ${PICKED}) != 0 ? vec3(.38, .40, .45) : vec3(.17, .20, .29);
   vec3 lit = mix(c * shade, c * cold * (shade + .15) + paint * own * .62 + vec3(1., .80, .46) * glass * glow * 1.02, night);
   if (what == ${MATERIAL.LAMP}) lit = (bits & ${FRONT}) != 0 ? vec3(1., .97, .86) : (bits & ${BACK}) != 0 ? vec3(.86, .10, .07) * (.8 + .2 * night) : dark * mix(1., .3, night);
   // From afar: all in the line's color with a dark nose. Timetable only: the roof is hollow.

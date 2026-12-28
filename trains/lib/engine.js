@@ -62,12 +62,13 @@ export const out = (runs, t) => runs.filter(r => !r.cancelled && r.D[0] - 60 < t
 
 /**
  * Work a live report into a run. Sets A and D (arrival and departure at each stop, in seconds since 1970), live, late (seconds) and cancelled.
- * report: { late, stops: [{ id, arr, dep, late }], time, cancelled, date }, every part optional: late is the whole train's, stops say it more exactly. No report: plain timetable.
+ * report: { late, stops: [{ id, arr, dep, late }], time, cancelled, date, way }, every part optional: late is the whole train's, stops say it more exactly. No report: plain timetable.
+ * way: { k, t1, d1, t2, d2 }: on its way to stop k the train was seen at d1 metres at the time t1 and should be at d2 at t2.
  */
 export function plan(run, report) {
   const { pat, prof, base } = run, n = pat.d.length, A = run.A ||= new Float64Array(n), D = run.D ||= new Float64Array(n);
   for (let i = 0; i < n; i++) { A[i] = base + prof[2 * i]; D[i] = base + prof[2 * i + 1]; }
-  run.live = false; run.late = 0; run.cancelled = false; run.report = null;
+  run.live = false; run.late = 0; run.cancelled = false; run.report = run.way = null;
   if (!report || (report.date && report.date !== run.ymd)) return run;
   if (report.cancelled) { run.cancelled = true; run.report = report; return run; }
   const late = Array(n), gone = Array(n), most = report.date ? 28800 : 7200; // hours late is believed only of a report that names its day
@@ -81,6 +82,7 @@ export function plan(run, report) {
   let l = late.find(x => x !== undefined); if (l === undefined) return run;
   run.late = l; run.live = true; run.report = report;
   for (let i = 0; i < n; i++) { l = late[i] ?? l; A[i] += l; l = gone[i] ?? l; D[i] += l; if (i) A[i] = Math.max(A[i], D[i - 1] + 10); D[i] = Math.max(D[i], A[i]); }
+  const w = report.way; if (w && w.k > 0 && w.k < n && D[w.k - 1] < w.t1 && w.t1 < w.t2 && w.t2 < A[w.k] && pat.d[w.k - 1] <= w.d1 && w.d1 <= w.d2 && w.d2 <= pat.d[w.k]) run.way = w;
   return run;
 }
 
@@ -101,11 +103,17 @@ export function lateAt(run, t) {
 
 /** Metres along the track at time t, easing out of and into stations. */
 export function where(run, t) {
-  const d = run.pat.d, n = d.length, { A, D } = run, i = next(run, t);
+  const d = run.pat.d, n = d.length, { A, D, way: w } = run, i = next(run, t), up = START[run.sys.key] || 25;
   if (!i) return d[0]; if (i === n || t >= A[i]) return d[Math.min(i, n - 1)];
-  const T = A[i] - D[i - 1], x = (t - D[i - 1]) / T, e = Math.min(.25, 25 / T), v = 1 / (1 - e);
-  const f = x < e ? v * x * x / (2 * e) : x > 1 - e ? 1 - v * (1 - x) ** 2 / (2 * e) : v * (x - e / 2);
-  return d[i - 1] + f * (d[i] - d[i - 1]);
+  if (w?.k !== i) return leg(t, D[i - 1], d[i - 1], A[i], d[i], up, up);
+  return t < w.t1 ? leg(t, D[i - 1], d[i - 1], w.t1, w.d1, up, 0) : t < w.t2 ? leg(t, w.t1, w.d1, w.t2, w.d2, 0, 0) : leg(t, w.t2, w.d2, A[i], d[i], 0, up);
+}
+/** Seconds to get up to speed and to brake: most trains here are electric and quick, Amtrak's are coaches behind a diesel. */
+const START = { amtrak: 75 };
+/** From d0 at the time t0 to d1 at t1, taking up seconds to get going and down seconds to stop. */
+function leg(t, t0, d0, t1, d1, up, down) {
+  const T = t1 - t0, x = (t - t0) / T, a = Math.min(.25, up / T), b = Math.min(.25, down / T), v = 1 / (1 - a / 2 - b / 2);
+  return d0 + (d1 - d0) * (x < a ? v * x * x / (2 * a) : x > 1 - b ? 1 - v * (1 - x) ** 2 / (2 * b) : v * (x - a / 2));
 }
 
 /** Metres a second at time t, by the timetable's own pace between stops. */

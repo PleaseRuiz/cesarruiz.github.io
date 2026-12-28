@@ -162,7 +162,7 @@ let boarded = 0, before = null, hurry = 0; // hurry: the pace before, if it was 
 const barOf = (run, t) => rideBar(run, t, !clock.live && [say12(t), pace(t)]);
 function board(run) {
   if (!scene.map || !run) return; if (off.has(run.sys.key)) toggle(run.sys.key); if (!runs.includes(run)) return; wanted = ''; if (clock.speed > 10) { hurry = clock.speed; clock.play(10); }
-  before = scene.map.getPadding(); boarded = performance.now(); body.classList.add('riding'); $('bar').hidden = false; fill($('bar'), barOf(run, clock.now())); root.style.setProperty('--bar', $('bar').offsetHeight + 'px'); ride.start(run); scene.mark({}); $('tip').hidden = true; $('home').hidden = true;
+  before = scene.map.getPadding(); boarded = performance.now(); body.classList.add('riding', 'used'); $('bar').hidden = false; fill($('bar'), barOf(run, clock.now())); root.style.setProperty('--bar', $('bar').offsetHeight + 'px'); ride.start(run); scene.mark({}); $('tip').hidden = true; $('home').hidden = true;
   $('bar').querySelector('button').focus({ preventScroll: true }); say($('said'), `Riding along. ${inWords(run, clock.now(), !clock.live)} Press Escape to stop.`); word(touch.matches ? 'Pinch to come closer or go farther. Drag to get off.' : 'Scroll, or press + and −, to come closer or go farther.', 5);
 }
 /** Off the train: the panels come back, with the card of the train that was ridden. */

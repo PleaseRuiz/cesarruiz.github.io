@@ -5,7 +5,7 @@ import { tracks, stations, markers, marker, names, places, route, collection, rg
 import { GAP } from '../lib/bundles.js';
 
 const RISE = 1.4;                                                  // how much taller than life the hills are
-const BOX = [-123.5, 36.6, -120.9, 39.05], ZOOM = [7.2, 17.5];     // where the middle of the view may go
+const BOX = [-123.5, 36.6, -120.9, 39.05], ZOOM = [7.2, 19.2];     // where the middle of the view may go
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), EMPTY = collection([]);
 
 // --- fonts -----------------------------------------------------------------------------------------------------------------
@@ -52,16 +52,19 @@ const ground = [
     { id: 'd-road-' + id, source: 'detail', 'source-layer': 'road', type: 'line', minzoom, filter: ['in', ['get', 'c'], ['literal', c]], layout: round, paint: { 'line-width': byZoom(w), 'line-opacity': byZoom([[minzoom, 0], [minzoom + 1.2, id === 'small' ? .75 : .85]]) }, hue: { 'line-color': id === 'main' ? ['#fffaf0', '#6d5536'] : ['#fffdf6', id === 'middle' ? '#4e4334' : '#2d3036'] } })),
   { id: 'd-rail', source: 'detail', 'source-layer': 'rail', type: 'line', minzoom: 12, paint: { 'line-width': byZoom([[12, .5], [15, 1], [17, 1.6]]), 'line-opacity': .8 }, hue: { 'line-color': ['#a39d8f', '#3a4552'] } },
 ];
-const TOWER = 55; // metres. From here up a building belongs to the skyline: seen clearly from afar, at its full height, and lit at night
-const buildings = [['d-building', false, false, ['#f4eee1', '#cbbdb4', '#28333d']], ['d-building-lit', false, true, ['#f7f2e7', '#eac48c', '#b87c3e']], ['d-tower', true, false, ['#cfd9dc', '#a1959d', '#3d5570']], ['d-tower-lit', true, true, ['#e6eae8', '#efc083', '#dda45e']]].map(([id, tower, lit, color]) => ({
-  id, source: 'detail', 'source-layer': 'building', type: 'fill-extrusion', minzoom: tower ? 11.5 : 12.2, filter: ['all', [lit ? '==' : '!=', ['get', 'w'], 1], tower ? ['>=', ['get', 'h'], TOWER] : ['all', ['<', ['get', 'h'], TOWER], ['>=', ['get', 'h'], ['step', ['zoom'], 24, 13, 15, 14, 9, 15, 0]]]], // low houses only close up: from afar they would speckle the lines
-  hue: { 'fill-extrusion-color': color },
-  paint: { 'fill-extrusion-height': byZoom(tower ? [[11.5, 0], [12.5, 1]] : [[12, 0], [13, .5], [14, 1]], ['get', 'h']), 'fill-extrusion-base': byZoom(tower ? [[11.5, 0], [12.5, 1]] : [[12, 0], [13, .5], [14, 1]], ['coalesce', ['get', 'b'], 0]), 'fill-extrusion-opacity': byZoom(tower ? [[11.5, 0], [12.5, .7], [14, .66], [15, .6]] : [[12.2, 0], [12.9, .4], [14.3, .42], [15.3, .6]]), 'fill-extrusion-vertical-gradient': true },
-}));
+const TOWER = 55; // metres. From here up a building belongs to the skyline: seen clearly from afar, drawn as much too tall there as the landmarks (rise() in landmarks.js), and lit at night
+const buildings = [['d-building', false, false, ['#f4eee1', '#cbbdb4', '#28333d']], ['d-building-lit', false, true, ['#f7f2e7', '#eac48c', '#b87c3e']], ['d-tower', true, false, ['#cfd9dc', '#a1959d', '#3d5570']], ['d-tower-lit', true, true, ['#e6eae8', '#efc083', '#dda45e']]].map(([id, tower, lit, color]) => {
+  const grow = byZoom.bind(null, tower ? [[11.5, 0], [12, 1.23], [12.5, 1.06], [13, 1]] : [[12, 0], [13, .5], [14, 1]]);
+  return {
+    id, source: 'detail', 'source-layer': 'building', type: 'fill-extrusion', minzoom: tower ? 11.5 : 12.2, filter: ['all', [lit ? '==' : '!=', ['get', 'w'], 1], tower ? ['>=', ['get', 'h'], TOWER] : ['all', ['<', ['get', 'h'], TOWER], ['>=', ['get', 'h'], ['step', ['zoom'], 24, 13, 15, 14, 9, 15, 0]]]], // low houses only close up: from afar they would speckle the lines
+    hue: { 'fill-extrusion-color': color },
+    paint: { 'fill-extrusion-height': grow(['get', 'h']), 'fill-extrusion-base': grow(['coalesce', ['get', 'b'], 0]), 'fill-extrusion-opacity': byZoom(tower ? [[11.5, 0], [12.3, .7], [14, .66], [15, .6]] : [[12.2, 0], [12.9, .4], [14.3, .42], [15.3, .6]]), 'fill-extrusion-vertical-gradient': true },
+  };
+});
 const land = ['==', ['get', 'boat'], 0], sizes = byZoom(GAP.map(([z, g]) => [z, g / MARK]), ['get', 'size']);
 const railroads = [
   { id: 'ferries', source: 'tracks', type: 'line', filter: ['==', ['get', 'boat'], 1], layout: { 'line-join': 'round' }, paint: { 'line-width': byZoom([[8, .8], [12, 1.4], [16, 2]]), 'line-dasharray': [4, 3] }, hue: { 'line-color': ['#e6f3f5', '#4f9aa6'], 'line-opacity': [.75, .7] } },
-  { id: 'casing', source: 'tracks', type: 'line', filter: land, layout: round, paint: { 'line-offset': beside, 'line-width': wide([[7, .7], [10, 1.3], [13, 2], [16, 2]], .5) }, hue: { 'line-color': ['#2b3b3f', '#04090f'] } },
+  { id: 'casing', source: 'tracks', type: 'line', filter: land, layout: round, paint: { 'line-offset': beside, 'line-width': wide([[7, .7], [10, 1.3], [13, 2], [16, 2]], .5), 'line-opacity': byZoom([[14.5, 1], [15.5, ['match', ['get', 'w'], [1, 2], 0, 1]]]) }, hue: { 'line-color': ['#2b3b3f', '#04090f'] } },
   { id: 'tracks', source: 'tracks', type: 'line', filter: land, layout: round, paint: { 'line-offset': beside, 'line-width': wide([[7, 0], [8, 0]]), 'line-color': ['get', 'day'] }, hue: { 'line-opacity': m => m > .99 ? 0 : 1 } },
   { id: 'tracks-night', source: 'tracks', type: 'line', filter: land, layout: round, paint: { 'line-offset': beside, 'line-width': wide([[7, 0], [8, 0]]), 'line-color': ['get', 'night'] }, hue: { 'line-opacity': [0, 1] } },
   { id: 'route-edge', source: 'route', type: 'line', filter: ['==', ['get', 'ride'], 1], layout: round, paint: { 'line-offset': beside, 'line-width': byZoom([[7, 6.4], [10, 8.6], [13, 11.5], [17, 12]]) }, hue: { 'line-color': ['#ffffff', '#dfeaf0'] } },
@@ -163,6 +166,7 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
     { id: 'sea', type: 'background', hue: { 'background-color': ['#4698b5', '#081420'] } },
     { id: 'relief', source: 'relief', type: 'raster', layout: { visibility: dark > .99 && index.night ? 'none' : 'visible' }, paint: { 'raster-fade-duration': still ? 0 : 200 } },
     { id: 'night', source: 'night', type: 'raster', layout: { visibility: dark > .01 ? 'visible' : 'none' }, paint: { 'raster-fade-duration': 0, 'raster-brightness-max': byZoom([[10, 1], [11, .86], [12, .55], [13, .3], [15, .2]]), 'raster-saturation': byZoom([[11.5, 0], [13.5, -.7]]) }, hue: { 'raster-opacity': [0, 1] } },
+    { id: 'moon', type: 'background', minzoom: 11, hue: { 'background-color': ['#173049', '#173049'], 'background-opacity': m => byZoom([[11, 0], [13.5, m * .4]]) } }, // close up the dimmed night picture alone would be black
     ...ground, ...railroads, ...buildings, ...stops, ...chosen, ...labels,
   ].filter(l => !l.source || sources[l.source]);
   const hues = layers.flatMap(({ id, hue = {} }) => Object.entries(hue).map(([prop, v]) => [id, prop, v]));

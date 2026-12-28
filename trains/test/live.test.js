@@ -73,12 +73,26 @@ test('BART trip feed: read from bytes, first arrival ignored, a cut file refused
 test('Amtraker: right day, position used, clocks a whole hour off forgiven, stale trains ignored', () => {
   const { at: t, trains } = json('fixtures/amtraker.json'), sys = load('amtrak'), live = amtraker(sys, trains, t); sys.live = live; apply(sys);
   const byNo = no => runsOn(sys, t).find(r => r.trip[1] === no && r.live);
-  for (const no of ['548', '549', '550']) { const r = byNo(no), x = trains[no][0], [off, d] = nearest(r.track, [x.lon, x.lat]); assert.ok(off < 800); assert.ok(Math.abs(where(r, Date.parse(x.lastValTS) / 1000) - d) < 1500, no); }
+  for (const no of ['548', '549', '550']) { const r = byNo(no), x = trains[no][0], [off, d] = nearest(r.track, [x.lon, x.lat]); assert.ok(off < 800); assert.ok(Math.abs(where(r, Date.parse(x.lastValTS) / 1000) - d) < (x.velocity > 2 ? 30 : 300), no); }
   assert.ok(!byNo('551'), 'not yet running: timetable');
   assert.equal(trains['5'].length, 2); assert.ok([...live.trips.values()].every(r => r.date));
   const slip = clone({ 548: trains['548'] }), x = slip['548'][0]; x.lastValTS = new Date(Date.parse(x.lastValTS) + 3 * 3600e3).toISOString();
   assert.equal(amtraker(sys, slip, t).time, Date.parse(trains['548'][0].lastValTS) / 1000);
   assert.equal(amtraker(sys, { 548: trains['548'] }, t + 1800).trips.size, 0);
+});
+
+test('Amtraker: between two reports a train goes on at the speed it had, one that stands waits for the next, and the page asks just after each renewal', () => {
+  const { at: t, trains } = json('fixtures/amtraker.json'), sys = load('amtrak'), was = new Map(), byNo = no => runsOn(sys, t).find(r => r.trip[1] === no && r.live);
+  const tell = (list, now) => { sys.live = amtraker(sys, list, now, was); apply(sys); return sys.live; }, first = tell(trains, t), seen = Date.parse(trains['548'][0].lastValTS) / 1000;
+  const r = byNo('548'), mps = trains['548'][0].velocity * .447, next = r.pat.d.find(d => d > where(r, seen)) - where(r, seen), far = where(r, seen + 60) - where(r, seen);
+  assert.ok(next > 60 * mps && Math.abs(far - 60 * mps) < 40, `${Math.round(far)} m in a minute at ${Math.round(mps)} m/s`);
+  for (const run of runsOn(sys, t)) if (run.live) { let d = where(run, t - 600); for (let s = t - 590; s < t + 1800; s += 10) { const e = where(run, s); assert.ok(e >= d - .01 && e - d < 560, `${run.trip[1]}: never back, never faster than 56 m/s`); d = e; } }
+  const made = Date.parse(trains['548'][0].updatedAt) / 1000; assert.ok(first.ask >= t + 120 && first.ask < t + 300); assert.ok(Math.abs((first.ask - made) % 180 - 50) < 1, 'fifty seconds after the next renewal');
+  // Richmond: the train stands there in this report and in the next one, three minutes later.
+  const stands = byNo('549'), there = where(stands, seen), later = clone(trains); for (const l of Object.values(later)) for (const x of l) if (x.updatedAt) for (const f of ['lastValTS', 'updatedAt']) x[f] = new Date(Date.parse(x[f]) + 180e3).toISOString();
+  assert.ok(where(stands, seen + 180) > there + 200, 'most trains have left by then'); tell(later, t + 180); const again = byNo('549');
+  for (const s of [180, 240, 330]) assert.ok(Math.abs(where(again, seen + s) - there) < 60, `still there after ${s} s`);
+  assert.ok(where(again, seen + 900) > there + 1000, 'not for ever');
 });
 
 // --- 511: made up from the timetable; the real feed has never been seen
