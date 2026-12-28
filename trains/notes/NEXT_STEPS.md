@@ -1,23 +1,22 @@
-# Where the new version stands (paused 24 December 2026)
+# Where the new version stands (28 December 2026, during a run)
 
 Working notes for whoever picks this up. Delete this `notes` folder before the branch is merged.
 
 **Works now:** the page on this branch is still version 1 (`index.html`, `app.js`, `live.js`, `config.js`, `timetable.json`, `relief.jpg`).
 
-**Finished for version 2, not used by the page yet:** `data/*.json` (seven systems), `tools/build_timetable.py`, `tools/pack.py`, `map/packs.js`,
-`lib/{time,geo,engine,look,sun,clock}.js`, `vendor/fonts/`. The timetable builder's download mode was run once (12 seconds) and gave the same seven
-files; BART's present and next timetables may now overlap without doubling trains.
+**Finished and tested for version 2, not used by the page yet:** `data/*.json`, `lib/` (time, geo, engine, look, sun, clock, bundles, live, alerts,
+planner, search, day), `map/packs.js`, `map/ride.js` (camera that rides along), `settings.js`, `sw.js`, `manifest.webmanifest`, `icons/`,
+`vendor/fonts/`, `tools/{build_timetable,pack}.py`, `tools/relay-worker.js`, the tests in `test/`, the two GitHub workflows, `credits.md` here.
 
-**Stopped midway:** eight builders were about five minutes in and had written nothing here: pictures, city detail, line bundles, 3D trains, landmarks,
-live feeds, trip planner, data terms (now done: `credits.md`). Their briefs are in `builders.js`. Recording of live feeds for accuracy tests was stopped early too.
+**Being built (whatever is committed is finished; the rest starts again from its brief in `builders.js`):** pictures, detail, trains.
 
-**Exact next step:** run the briefs in `builders.js` again from the start, two or three at a time to go easy on usage (bundles, live and planner need no
-map data; pictures and detail come before trains and landmarks). Then: three mock-ups of the page's look and pick one, `map/scene.js` and
-`map/network.js`, the page itself, offline and upkeep extras, joining up, an independent review, then the pull request text and the preview.
+**Next, in this order:** scene (needs pictures and detail), landmarks, page (needs scene, trains; replaces version 1), then the share image from the
+finished map, README, an independent review with fixes, the pull request text. Two or three helpers at a time. Start one with the Workflow tool:
+`scriptPath` = this folder's `builders.js`, `args` = `{ "parts": ["scene"], "effort": "xhigh" }` (high for pictures and detail).
 
-**May be gone:** the scratch folder named below was temporary. `work/` here holds the scripts that fetched its map data and recorded its samples;
-paths inside them need adjusting. `config.next.js` becomes `config.js` when the new page replaces version 1. Still to write: tests, a weekly
-timetable refresh, and the credits (San Francisco's notice is stored in `data/muni.json` and must be shown).
+**The rules of the run:** usage limits are set by the owner's message for each run; push only to this branch; no merge, no deploy, no preview update.
+
+**May be gone:** the scratch folder named below was temporary (map downloads, recordings, test pages). `work/` here holds the scripts that made them.
 
 ---
 # Bay Area trains: shared design for everyone building a part
@@ -97,7 +96,7 @@ export function bundles(systems) -> {
 }
 ```
 `side` is in gaps: drawn offset in pixels = side x gapAt(zoom). Export `GAP` (zoom/pixel stops) and `gapAt(zoom)`; version 1 used
-`[[7,1.8],[10,3.2],[13,6],[16,10]]`. A line alone in its corridor has side 0, so it sits on its true track. Changes of side are tapered
+`[[7,1.8],[10,3.2],[13,6],[16,10]]`. A line alone in its corridor has side 0, so it sits on its true track. Muni and VTA light rail take places 0.6 of a gap wide and step to one side of a railroad they run over (Market Street), so draw them 0.6 as wide as the railroads. Changes of side are tapered
 along the track (several short pieces), never a jump. Trains and lines must agree to within a tenth of a gap.
 
 ### map/trains.js
@@ -149,7 +148,7 @@ export function liveFeeds({ systems, now, changed, relay, get = fetch, hidden = 
 }
 ```
 A feed sets `sys.live = { time, source, trips: Map(tripId or train number -> report) }` (or null when too old), calls `apply(sys)` and then `changed(sys)`.
-report: `{ stops:[{id?,k?,arr?,dep?,late?,platform?}], at?, time?, cancelled?, date?, cars? }` as `plan()` in engine.js reads it; `cars` is BART's train length.
+report: `{ stops:[{id?,k?,arr?,dep?,late?,platform?}], at?, time?, cancelled?, date?, cars? }` as `plan()` in engine.js reads it; `cars` is BART's train length. **`lateAt(run, t)` in engine.js** gives the lateness to show (seconds, at the next stop); call a train late from 90 seconds on.
 ```js
 export function serviceAlerts({ now, get = fetch, changed, hidden }) -> { start(), stop(), list() -> [{ id, key:'bart'|'caltrain', kind:'delay'|'elevator'|'notice', title, text, stations:[station id], from, until }] }
 ```
@@ -158,14 +157,36 @@ export function serviceAlerts({ now, get = fetch, changed, hidden }) -> { start(
 ```js
 /** place: { sys, i } (a station) or { at:[lon,lat], name } (a spot on the map). */
 export function plans({ systems, from, to, at, by = false, max = 4 }) -> [journey]     // by: true means arrive by `at`
-journey: { dep, arr, walk /* seconds */, changes, legs: [ { kind:'ride', run, from:k, to:k, dep, arr } | { kind:'walk', from:{name,p:[lon,lat]}, to:{name,p}, secs, metres } ] }
+journey: { dep, arr, walk /* seconds */, changes, best /* on the one to recommend */, legs: [ { kind:'ride', run, from:k, to:k, dep, arr } | { kind:'walk', from:{name,p:[lon,lat],sys?,i?}, to:{same}, secs, metres, dep, arr } ] }
 export function search(systems, text, { near, max = 8 }) -> [{ sys, i, name, others:[{sys,i}] }]   // best match first; stations of several systems at one place are one result
+```
+Both exist and are tested. Journeys come in order of departure (the last ones first for `by`), at most `max`; being there already gives one journey with no legs; nothing found gives []. A walk of
+under a minute between two railroads at one place is a leg too: show it as "Change to Muni", not "Walk 0 min". A journey may leave tomorrow: say the day. A call takes about 25 ms (up to 130 the first time).
+With no text, search() lists what is closest to `near`.
+
+### lib/live.js and lib/alerts.js (exist, tested)
+```js
+const feeds = liveFeeds({ systems, now, changed(sys) }); feeds.want(key, true); feeds.start();   // now(): the REAL time, never a replayed one. want(key, true) again once a system's data has loaded
+feeds.status(key) -> { state:'live'|'timetable', source, at }
+const notices = serviceAlerts({ systems, now, changed }); notices.start(); notices.list() -> [{ id, key, kind:'delay'|'elevator'|'notice', title, text, stations:[id], from, until }]   // plain text: escape it
 ```
 
 ### The page (app.js)
 Loads core systems' data, makes the scene, bundles, layers, feeds; runs the frame loop: `t = clock.now()`, `trains.frame(t, ...)`, camera, and every 15 s (or after
 `changed`) `out(runsOn(sys,t),t)` for the systems that are on. Muni, VTA and ferries load after the first picture. State kept in `localStorage`: systems off, day/night choice.
 `window.trains()` returns the insides for testing: `{ runs, systems, scene, layer, clock, pick, feeds }`.
+
+### map/ride.js and lib/day.js (exist, tested)
+```js
+const ride = rider({ map, spot: run => trains.spot(run), height, still, dragged() {}, done(run) {} });
+ride.start(run); ride.frame(performance.now() / 1000);   // once per animation frame, after trains.frame(t, { ridden: ride.run }); it moves the camera itself, wheel and pinch change the distance, a drag ends the ride
+ride.closer(1.3); ride.stop(); ride.run
+through(sys, t) -> Uint16Array(288)   // vehicles out every five minutes of the day that holds t, 3 AM to 3 AM; strip(t) -> { ymd, from, to }; STEP = 300 seconds
+```
+
+### Extras that exist already
+`sw.js` (offline copy: register it only on https and outside frames, then `postMessage` it the list of addresses the page loaded), `manifest.webmanifest`, `icons/icon.svg`, `icons/icon-192.png`, `icons/icon-512.png`,
+`icons/apple-180.png` (for apple-touch-icon). The page links them. The share image is made last, from the finished map.
 
 ## Look
 
