@@ -236,7 +236,7 @@ export function amtraker(sys, json, now, was = new Map()) {
     near.set(no, away); trips.set(no, { stops, date: run.ymd, time, way });
   }
   // Amtraker renews its answer every three minutes and has it out within one more: the best time to ask again.
-  const last = made.sort((a, b) => a - b)[made.length >> 1] + 50, ask = last + 180 * Math.ceil((now + 120 - last) / 180);
+  const last = made.sort((a, b) => a - b)[made.length >> 1] + 60, ask = last + 180 * Math.ceil((now + 120 - last) / 180);
   return { time: newest || now, trips, ...(ask && { ask }) };
 }
 

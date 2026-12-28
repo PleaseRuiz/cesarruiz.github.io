@@ -1,5 +1,6 @@
 // The moving vehicles, drawn straight on the graphics card as a MapLibre custom layer. Every car is one copy of a model from models.js, laid between two
-// points of its own track. At most four draw calls: shadows and light on the ground, the see-through shapes of hidden trains, the trains, their lamps.
+// points of its own track. At most five draw calls: shadows and light on the ground, the track under a ridden train, the see-through shapes of hidden trains,
+// the trains, their lamps.
 import { brink } from './landmarks.js';
 import { line, vehicle } from '../lib/look.js';
 import { where, speed, over } from '../lib/engine.js';
@@ -7,6 +8,7 @@ import { gapAt } from '../lib/bundles.js';
 import { nearest, hav } from '../lib/geo.js';
 import { rollingStock, MATERIAL } from './models.js';
 
+const SLEEPER = 8, SPAN = 56, BED = 12; // metres between the sleepers drawn, and between the posts of an overhead line; numbers for each box beside the track
 const C = 40075016.686, STEP = 30, EACH = 24, MOST = 48, SEAMS = .3; // metres round the equator; metres between height samples; numbers a car; cars a train; gap between cars, in car widths
 const KINDS = 12, LIVE = 1, PICKED = 2, FRONT = 4, BACK = 8, BOAT = 16, SEAM = 32, SEAM2 = 64, INSIDE = 128, RIDDEN = 256;
 const NONE = [], clamp = (x, a, b) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => (x = clamp((x - a) / (b - a), 0, 1), x * x * (3 - 2 * x));
@@ -45,7 +47,7 @@ function lay(track) {
 
 export function trainsLayer({ map, bundle, height, still }) {
   const stock = rollingStock(), rails = new WeakMap(), lines = new WeakMap(), byKey = new Map(), byRun = new WeakMap();
-  let list = [], cars = new Float32Array(EACH * 256), used = 0, mood = 0, full = 1, gone = false;
+  let list = [], cars = new Float32Array(EACH * 256), used = 0, bed = new Float32Array(BED * 256), laid = 0, rate = 0, mood = 0, full = 1, gone = false;
   let t0 = null, tick0 = 0, wants = true, picked = null, ridden = null, trip = null;
 
   // --- the camera, once for every picture ----------------------------------------------------------------------------------
@@ -167,6 +169,44 @@ export function trainsLayer({ map, bundle, height, still }) {
     const a = Math.min(n, i + 1), b = Math.max(0, i - 1), e = jx[b] - jx[a], y = jy[b] - jy[a], h = (Math.hypot(e, y) || 1) * (turned ? -1 : 1); cars[o] = e / h; cars[o + 1] = y / h;
   }
 
+  const rows = new WeakMap(); // pattern -> at each stop, how far the lines beside it reach to the left and to the right, in places
+  function beside(v, k) {
+    const { run } = v, { lines = NONE } = bundle; let by = rows.get(run.pat); if (by?.lines !== lines) rows.set(run.pat, by = { lines, at: [] }); if (by.at[k]) return by.at[k];
+    const r = v.rail, d = clamp(run.pat.d[k], 0, r.len), i = seek(r, d), f = (d - r.cum[i]) / (r.cum[i + 1] - r.cum[i] || 1), a = r.pts[i], b = r.pts[i + 1], x = a[0] + f * (b[0] - a[0]), y = a[1] + f * (b[1] - a[1]), my = 111195, mx = my * Math.cos(y * Math.PI / 180);
+    const e = r.right[4 * i], n = r.right[4 * i + 1], mine = bundle.side(run, d), out = [0, 0];
+    for (const l of lines) if (l.sys.key !== 'ferry') for (const { coords, side } of l.pieces) for (let j = 1; j < coords.length; j++) {
+      const p = coords[j - 1], q = coords[j], px = (p[0] - x) * mx, py = (p[1] - y) * my, ex = (q[0] - p[0]) * mx, ey = (q[1] - p[1]) * my, h2 = ex * ex + ey * ey || 1, g = clamp(-(px * ex + py * ey) / h2, 0, 1); if (Math.hypot(px + g * ex, py + g * ey) > 35) continue;
+      const s = side * Math.sign((ey * e - ex * n) || 1) - mine; out[0] = Math.min(out[0], s); out[1] = Math.max(out[1], s);
+    }
+    return by.at[k] = out;
+  }
+  /** The track around a railroad train somebody rides: sleepers, the platforms where it calls, and over Caltrain's electric line the posts and the wire. What rushes by shows how fast it goes. */
+  function track(v) {
+    const r = v.rail, much = v.big * smooth(15.5, 16.2, cam.zoom) * (1 - smooth(60, 130, Math.abs(rate))); if (!v.seen || v.kind !== 'rail' || much < .02) return;
+    const d0 = middle(v), lane = cam.gap / cam.stretch, px = cam.px, wire = v.style === 'emu', under = map.getTerrain() ? r.tunnels : NONE;
+    const span = (x, y, z, e, n, X, Y, Z, E, N, kind, tall, a) => { if ((laid + 1) * BED > bed.length) { const more = new Float32Array(bed.length * 2); more.set(bed); bed = more; } bed.set([x, y, z, kind + a * .99, X, Y, Z, tall, e, n, E, N], laid++ * BED); };
+    const put = (x, y, z, kind, e, n, along, tall, a) => { const h = along / (Math.hypot(e, n) || 1), p = -n * h, q = e * h; span(x - p, y - q, z, e, n, x + p, y + q, z, e, n, kind, tall, a); };
+    const spot = (d, k = 0) => { place(v, d); const i = 4 * r.at, w = r.right, f = clamp((d - r.cum[r.at]) / (r.cum[r.at + 1] - r.cum[r.at] || 1), 0, 1), e = w[i] + f * (w[i + 2] - w[i]), n = w[i + 1] + f * (w[i + 3] - w[i + 1]), h = Math.hypot(e, n) || 1; return [(P[0] - cam.ox) / cam.stretch, (P[1] - cam.oy) / cam.stretch, ground(r, d), e / h, n / h]; };
+    const each = (gap, from, to, f) => { for (let k = Math.max(0, Math.ceil((d0 - from) / gap)); k * gap <= Math.min(r.len, d0 + to); k++) { const d = k * gap; if (!under.some(([p, q]) => d > p && d < q)) f(d, much * (1 - smooth(to * .45, to, d - d0))); } };
+    each(SLEEPER, 260, 520, (d, a) => { const [x, y, z, e, n] = spot(d), h = lane * .46; put(x, y, z + .1, 0, e * h, n * h, Math.max(.4, .6 * px), .15, a); });
+    const { d: stops } = v.run.pat, now = v.s, edge = Math.max(.4, .9 * px), deep = Math.max(5, v.wide), tall = .22 * v.tall, room = Math.max(0, v.wide * .62 - lane / 2) + edge;
+    for (let k = 0; k < stops.length; k++) if (stops[k] > d0 - 800 && stops[k] < d0 + 1100) {
+      const row = beside(v, k); v.s = stops[k]; const m = middle(v), half = v.long * .53, n = Math.ceil(half / 10), piece = 2 * half / n; v.s = now; let p = null;
+      for (let j = 0; j <= n; j++) {
+        const d = m - half + j * piece, a = much * (1 - smooth(500, 1000, d - d0)), q = a < .02 ? null : spot(d);
+        if (p && q) for (const s of [-1, 1]) for (const [kind, w, tip] of [[2, deep / 2, 1], [3, edge, 1.05]]) { const o = (row[s < 0 ? 0 : 1] + s * .5) * lane + s * (room + w); span(p[0] + p[3] * o, p[1] + p[4] * o, p[2], p[3] * w, p[4] * w, q[0] + q[3] * o, q[1] + q[4] * o, q[2], q[3] * w, q[4] * w, kind, tall * tip, a); }
+        p = q;
+      }
+    }
+    if (!wire) return; let last = null; const side = lane * .5 + v.wide * .35, high = v.tall * 1.75, thin = Math.max(.14, .5 * px);
+    each(SPAN, 220, 620, (d, a) => {
+      const [x, y, z, e, n] = spot(d);
+      for (const s of [-1, 1]) { put(x + s * e * side, y + s * n * side, z, 1, e * thin, n * thin, thin, high, a); put(x + s * e * side * .55, y + s * n * side * .55, z + high * .9, 1, e * side * .5, n * side * .5, thin * .7, thin, a); }
+      if (last && d - last.d < SPAN + 1) { const h = Math.hypot(x - last.x, y - last.y) || 1, w = Math.max(.05, .3 * px); put((x + last.x) / 2, (y + last.y) / 2, (z + last.z) / 2 + high * .84, 1, (y - last.y) / h * w, (last.x - x) / h * w, h / 2, w, a * .8); }
+      last = { d, x, y, z };
+    });
+  }
+
   // --- the graphics card -----------------------------------------------------------------------------------------------------
   let gl = null, kit = null;
   function build() {
@@ -177,7 +217,8 @@ export function trainsLayer({ map, bundle, height, still }) {
       const u = {}; for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const { name } = gl.getActiveUniform(p, i); u[name.replace('[0]', '')] = gl.getUniformLocation(p, name); }
       return { p, u };
     };
-    kit = { ground: make(GROUND_V, GROUND_F), body: make(BODY_V, BODY_F), lamp: make(LAMP_V, LAMP_F), vao: gl.createVertexArray(), buffer: gl.createBuffer(), texture: gl.createTexture() };
+    kit = { ground: make(GROUND_V, GROUND_F), body: make(BODY_V, BODY_F), lamp: make(LAMP_V, LAMP_F), vao: gl.createVertexArray(), buffer: gl.createBuffer(), texture: gl.createTexture(), bed: make(BED_V, BED_F), bedVao: gl.createVertexArray(), bedBuffer: gl.createBuffer() };
+    gl.bindVertexArray(kit.bedVao); gl.bindBuffer(gl.ARRAY_BUFFER, kit.bedBuffer); for (let i = 0; i < BED / 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, BED * 4, i * 16); gl.vertexAttribDivisor(i, 1); }
     gl.bindVertexArray(kit.vao); gl.bindBuffer(gl.ARRAY_BUFFER, kit.buffer);
     for (let i = 0; i < EACH / 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, EACH * 4, i * 16); gl.vertexAttribDivisor(i, 1); }
     const rows = Math.ceil(stock.points.length / 4 / 512), data = new Float32Array(rows * 2048); data.set(stock.points); // two pixels a corner, 256 corners a row
@@ -192,12 +233,16 @@ export function trainsLayer({ map, bundle, height, still }) {
     if (gone || !list.length || t0 === null) return;
     if (!kit) { gl = context; build(); }
     const now = performance.now(); if (dirty && now - aged > 300) { dirty = false; aged = now; age = age % 65535 + 1; } ration = 300; owing = dirty;
-    cam.swap = full ? 12.5 : 13.6; look(); lens(args); used = 0; for (const v of list) couple(v);
+    cam.swap = full ? 12.5 : 13.6; look(); lens(args); used = laid = 0; for (const v of list) couple(v); const own = ridden && byKey.get(ridden.key); if (own) track(own);
     wants = false; if (!used) return;
     gl.bindVertexArray(kit.vao); gl.bindBuffer(gl.ARRAY_BUFFER, kit.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, cars.byteLength, gl.STREAM_DRAW); gl.bufferSubData(gl.ARRAY_BUFFER, 0, cars, 0, used * EACH); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, kit.texture);
     gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.depthMask(false);
     use(kit.ground); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, used);
+    if (laid) {
+      gl.bindVertexArray(kit.bedVao); gl.bindBuffer(gl.ARRAY_BUFFER, kit.bedBuffer); gl.bufferData(gl.ARRAY_BUFFER, bed.subarray(0, laid * BED), gl.STREAM_DRAW);
+      const { u } = kit.bed; use(kit.bed); gl.uniform1f(u.uNear, own.wide * .5); gl.depthMask(true); gl.drawArraysInstanced(gl.TRIANGLES, 0, 30, laid); gl.depthMask(false); gl.bindVertexArray(kit.vao); gl.bindBuffer(gl.ARRAY_BUFFER, kit.buffer);
+    }
     let most = 0; for (let i = 0; i < used; i++) most = Math.max(most, cars[i * EACH + 21]);
     let u = use(kit.body); gl.uniform1i(u.uPoints, 0); gl.uniform4fv(u.uPaint, stock.paint); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(gl.CCW);
     if (full) { gl.uniform2f(u.uGhost, stock.far[0], stock.far[1]); gl.depthFunc(gl.GREATER); gl.drawArraysInstanced(gl.TRIANGLES, 0, stock.far[1], used); } // what a hill or a building hides
@@ -214,7 +259,7 @@ export function trainsLayer({ map, bundle, height, still }) {
     render: draw,
     onRemove(m, context) {
       gone = true; listen(false);
-      if (kit && !context.isContextLost()) { for (const k of ['ground', 'body', 'lamp']) context.deleteProgram(kit[k].p); context.deleteVertexArray(kit.vao); context.deleteBuffer(kit.buffer); context.deleteTexture(kit.texture); }
+      if (kit && !context.isContextLost()) { for (const k of ['ground', 'bed', 'body', 'lamp']) context.deleteProgram(kit[k].p); for (const k of ['vao', 'bedVao']) context.deleteVertexArray(kit[k]); for (const k of ['buffer', 'bedBuffer']) context.deleteBuffer(kit[k]); context.deleteTexture(kit.texture); }
       kit = null;
     },
   };
@@ -244,6 +289,7 @@ export function trainsLayer({ map, bundle, height, still }) {
             v.off += step; if (Math.abs(v.off) < .5 && Math.abs(v.pace) < 2 && (v.off < 0 || v.far || v.off <= .5 * (g - g0))) { v.off = v.pace = 0; v.far = false; }
           }
         }
+        if (run.key === r?.key && dt) rate += clamp(real * 4, 0, 1) * (clamp((g + v.off - v.s) / Math.max(real, .004), -900, 900) - rate) || 0; // how fast it runs over the screen, in metres a second of real time
         v.g = g; v.s = g + v.off;
         const last = over(run), grow = still ? 1 : clamp(Math.min(t - run.D[0] + 60, last + 40 - t) / 4, 0, 1), big = run.key === picked?.key || run.key === ridden?.key ? 1 : 0;
         if (grow !== v.grow) { v.grow = grow; moves = true; }
@@ -279,7 +325,13 @@ const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform mat4 uM; uniform vec3 uDepth; uniform vec4 uSee;
 `;
-const CAR = HEAD + `
+// Draws as if it were some metres nearer to the eye, so that an enlarged train on a slope is not half swallowed by the ground.
+const SEEN = `
+vec4 seen(vec3 p, float nearer) {
+  vec4 c = uM * vec4(p, 1.); float w = clamp(c.w - nearer / uSee.x, uDepth.z, .99 * uDepth.y / (1. - uDepth.x)); if (c.w > uDepth.z) c.z = (uDepth.x * w + uDepth.y) / w * c.w; return c;
+}
+`;
+const CAR = HEAD + SEEN + `
 layout(location=0) in vec4 aBack;   // back end of the car; drawn width
 layout(location=1) in vec4 aFront;  // front end of the car; drawn height
 layout(location=2) in vec4 aWay;    // direction of travel at the back and at the front
@@ -288,12 +340,26 @@ layout(location=4) in vec4 aColor;  // the line's color; marks, and behind the p
 layout(location=5) in vec4 aModel;  // first corner, corners, true length, how far fixed parts are stretched along
 bool marked(int bit) { return (int(aColor.a) & bit) != 0; }
 float strong() { return min(1., fract(aColor.a) / .985); }
-// Draws as if it were some metres nearer to the eye, so that an enlarged train on a slope is not half swallowed by the ground.
-vec4 seen(vec3 p, float nearer) {
-  vec4 c = uM * vec4(p, 1.); float w = clamp(c.w - nearer / uSee.x, uDepth.z, .99 * uDepth.y / (1. - uDepth.x)); if (c.w > uDepth.z) c.z = (uDepth.x * w + uDepth.y) / w * c.w; return c;
-}
 float lift() { return aBack.w * .6 + 1.; }
 `;
+
+// Sleepers, posts, wire and platforms: plain boxes.
+const BED_V = HEAD + SEEN + `
+layout(location=0) in vec4 aFrom; // the middle of its foot at one end; what it is, and behind the point how strongly it is seen
+layout(location=1) in vec4 aTo;   // the same at the other end; its height
+layout(location=2) in vec4 aWide; // half its width across the track at either end, as steps east and north
+uniform float uNear; flat out vec3 vN; flat out vec2 vWhat;
+void main() {
+  int f = gl_VertexID / 6, v = gl_VertexID % 6; float x = v == 1 || v == 2 || v == 4 ? 1. : -1., y = v == 2 || v == 4 || v == 5 ? 1. : -1., s = f == 1 || f == 3 ? 1. : -1.;
+  float across = f == 0 || f > 2 ? x : s, along = f == 0 ? y : f < 3 ? x : s, up = f == 0 ? 1. : y * .5 + .5; bool end = along > 0.; vec2 w = end ? aWide.zw : aWide.xy, a = normalize(w + 1e-5);
+  vec3 p = (end ? aTo.xyz : aFrom.xyz) + vec3(across * w, up * aTo.w); vN = f == 0 ? vec3(0., 0., 1.) : f < 3 ? vec3(s * a, 0.) : vec3(s * vec2(-a.y, a.x), 0.); vWhat = vec2(floor(aFrom.w), fract(aFrom.w) / .99); gl_Position = seen(p, uNear);
+}`;
+const BED_F = HEAD + `
+flat in vec3 vN; flat in vec2 vWhat; out vec4 color;
+void main() {
+  float night = uSee.w, light = .72 + .36 * max(0., dot(vN, vec3(-.447, .497, .745))); bool post = vWhat.x > .5, deck = vWhat.x > 1.5, edge = vWhat.x > 2.5;
+  vec3 c = deck ? (edge ? mix(vec3(.96, .78, .16), vec3(.74, .60, .20), night) : mix(vec3(.74, .75, .74), vec3(.40, .42, .44), night)) * light : post ? mix(vec3(.47, .52, .54) * light, vec3(.23, .29, .35) * light, night) : mix(vec3(.24, .22, .20), vec3(.42, .50, .57), night); float a = vWhat.y * (post ? .95 : .55); color = vec4(c * a, a);
+}`;
 
 const BODY_V = CAR + `
 uniform sampler2D uPoints; uniform vec2 uGhost;

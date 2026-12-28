@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { serviceDay, dayOf, back, clock, date, hour } from '../lib/time.js';
-import { measure, at, nearest, hav } from '../lib/geo.js';
+import { measure, straighten, at, nearest, hav, RAD, M } from '../lib/geo.js';
 import { sun, darkness } from '../lib/sun.js';
 import { SYSTEMS } from '../lib/look.js';
 import * as E from '../lib/engine.js';
@@ -34,6 +34,15 @@ test('a place along a track can be found and found again', () => {
   assert.ok(Math.abs(t.len - hav([-122.4, 37.8], [-122.3, 37.8]) - hav([-122.3, 37.8], [-122.3, 37.9])) < 1);
   for (const d of [0, 1, 5000, 9000, t.len - 1, t.len]) { const [off, back] = nearest(t, at(t, d).p); assert.ok(off < 1 && Math.abs(back - d) < 2, `${d}: ${off}, ${back}`); }
   assert.ok(at(t, 100).e > .99 && at(t, t.len - 100).n > .99);
+});
+
+test('no railroad train is drawn folded: a hop beside a stop is straightened out, a real curve stays, distances stay as they were', () => {
+  const place = (e, n) => [-122.4 + e / M / Math.cos(37.8 * RAD), 37.8 + n / M], turns = t => t.line.slice(1, -1).map((p, i) => { const a = t.line[i], b = t.line[i + 2], k = Math.cos(p[1] * RAD), e = (p[0] - a[0]) * k, n = p[1] - a[1], x = (b[0] - p[0]) * k, y = b[1] - p[1]; return Math.abs(Math.atan2(e * y - n * x, e * x + n * y)) / RAD; });
+  const side = measure([[0, 0], [0, 500], [9, 501], [9, 900]].map(p => place(...p))), both = measure([[0, 0], [0, 500], [1, 508], [-6, 505], [-6, 900]].map(p => place(...p))), curve = measure([[0, 0], [0, 500], [15, 515], [400, 515]].map(p => place(...p)));
+  for (const t of [side, both]) { const s = straighten(t); assert.ok(Math.max(...turns(t)) > 60 && Math.max(...turns(s)) < 5 && s.len === t.len, turns(s).join()); s.line.forEach((p, i) => assert.ok(hav(p, t.line[i]) < 12)); }
+  assert.deepEqual(straighten(curve).line, curve.line);
+  for (const sys of ['caltrain', 'smart', 'bart', 'amtrak'].map(load)) sys.tracks.forEach((t, k) => { // no two sharp turns within the length of a car, except where a train turns back (San Francisco Airport)
+    const sharp = turns(t).map((a, i) => [a, t.cum[i + 1]]).filter(([a, d]) => a > 60 && a < 150 && d > 60 && t.len - d > 60); sharp.forEach(([, d], i) => assert.ok(!i || d - sharp[i - 1][1] > 26, `${sys.key} track ${k} at ${Math.round(d)} m`)); });
 });
 
 test('the sun sets over the Bay when it should', () => {

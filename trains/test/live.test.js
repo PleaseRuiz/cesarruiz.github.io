@@ -87,7 +87,7 @@ test('Amtraker: between two reports a train goes on at the speed it had, one tha
   const r = byNo('548'), mps = trains['548'][0].velocity * .447, next = r.pat.d.find(d => d > where(r, seen)) - where(r, seen), far = where(r, seen + 60) - where(r, seen);
   assert.ok(next > 60 * mps && Math.abs(far - 60 * mps) < 40, `${Math.round(far)} m in a minute at ${Math.round(mps)} m/s`);
   for (const run of runsOn(sys, t)) if (run.live) { let d = where(run, t - 600); for (let s = t - 590; s < t + 1800; s += 10) { const e = where(run, s); assert.ok(e >= d - .01 && e - d < 560, `${run.trip[1]}: never back, never faster than 56 m/s`); d = e; } }
-  const made = Date.parse(trains['548'][0].updatedAt) / 1000; assert.ok(first.ask >= t + 120 && first.ask < t + 300); assert.ok(Math.abs((first.ask - made) % 180 - 50) < 1, 'fifty seconds after the next renewal');
+  const made = Date.parse(trains['548'][0].updatedAt) / 1000; assert.ok(first.ask >= t + 120 && first.ask < t + 300); assert.ok(Math.abs((first.ask - made) % 180 - 60) < 1, 'a minute after the next renewal');
   // Richmond: the train stands there in this report and in the next one, three minutes later.
   const stands = byNo('549'), there = where(stands, seen), later = clone(trains); for (const l of Object.values(later)) for (const x of l) if (x.updatedAt) for (const f of ['lastValTS', 'updatedAt']) x[f] = new Date(Date.parse(x[f]) + 180e3).toISOString();
   assert.ok(where(stands, seen + 180) > there + 200, 'most trains have left by then'); tell(later, t + 180); const again = byNo('549');

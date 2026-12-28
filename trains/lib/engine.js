@@ -1,10 +1,10 @@
 // Which trains are out, where each one is, and when it calls at each station. No page, no map: plain data in, plain data out.
 import { serviceDay, dayOf, back, days } from './time.js';
-import { measure } from './geo.js';
+import { measure, straighten } from './geo.js';
 
 /** A railroad ready for use: one file from data/, joined to its entry in SYSTEMS (look.js). */
 export function system(look, json) {
-  return { ...json, key: look.key, look, tracks: json.shapes.map(measure), live: null, days: new Map() };
+  return { ...json, key: look.key, look, tracks: json.shapes.map(s => straighten(measure(s))), live: null, days: new Map() };
 }
 
 const serves = (s, ymd, dow) => !s.cut.includes(ymd) && (s.add.includes(ymd) || (s.days[dow] === '1' && s.start <= ymd && ymd <= s.end));

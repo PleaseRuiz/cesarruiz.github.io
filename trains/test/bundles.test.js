@@ -29,7 +29,7 @@ test('one entry for each line: its longest version, whole, and its branches', ()
     const mine = map.lines.filter(l => l.sys === sys); assert.deepEqual(mine.map(l => l.id).sort(), Object.keys(longest).sort());
     for (const l of mine) {
       assert.equal(l.track.len, longest[l.id]);
-      assert.ok(Math.abs(l.pieces.reduce((t, p) => p.branch ? t : t + measure(p.coords).len, 0) - l.track.len) < 5, `${l.id} is drawn from end to end`);
+      assert.ok(Math.abs(l.pieces.reduce((t, p) => p.branch ? t : t + measure(p.coords).len, 0) - measure(l.track.line).len) < 5, `${l.id} is drawn from end to end`);
       l.pieces.forEach((p, i) => {
         assert.ok(p.coords.length > 1 && Number.isFinite(p.side)); const q = l.pieces[i - 1];
         if (q && p.branch === q.branch) assert.ok(hav(q.coords.at(-1), p.coords[0]) < .1);
