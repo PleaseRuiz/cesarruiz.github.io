@@ -22,5 +22,11 @@ self.addEventListener('fetch', e => { if (e.request.method === 'GET' && own(e.re
 // The first visit loads its files before this script is in charge; the page then sends their addresses so that they are kept too.
 self.addEventListener('message', e => {
   const list = Array.isArray(e.data) ? e.data.filter(u => typeof u === 'string' && own(u)) : [];
-  e.waitUntil((async () => { const box = await caches.open(STORE); for (const u of list) if (!await box.match(u)) await box.add(u).catch(() => {}); })());
+  e.waitUntil((async () => {
+    const box = await caches.open(STORE); for (const u of list) if (!await box.match(u)) await box.add(u).catch(() => {});
+    // Bundles of map pictures that a newer index no longer names would never be used again.
+    const index = await (await box.match(HERE + 'scenery/index.json'))?.json().catch(() => null); if (!index) return;
+    const named = new Set(Object.values(index).flatMap(s => Object.values(s.packs || {}).map(p => HERE + 'scenery/' + p[0])));
+    for (const r of await box.keys()) if (r.url.endsWith('.pack') && !named.has(r.url)) await box.delete(r);
+  })());
 });
