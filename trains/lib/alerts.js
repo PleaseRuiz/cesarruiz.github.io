@@ -1,5 +1,5 @@
-// Service alerts: BART's delays and elevators, Caltrain's notices. Plain text only; the page must still escape it before it becomes HTML.
-import { BART, BART_KEY, CALTRAIN } from '../settings.js';
+// Service alerts: BART's delays and elevators. Plain text only; the page must still escape it before it becomes HTML.
+import { BART, BART_KEY } from '../settings.js';
 
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '–', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', eacute: 'é', bull: '·', middot: '·' };
 const entity = (all, x) => { if (x[0] !== '#') return NAMED[x.toLowerCase()] ?? all; const n = /^#x/i.test(x) ? parseInt(x.slice(2), 16) : +x.slice(1); return n > 31 && n < 0x110000 ? String.fromCodePoint(n) : ' '; };
@@ -50,18 +50,6 @@ export function bartAlerts(json, sys) {
   return list;
 }
 
-export function caltrainAlerts(json, sys, now) {
-  const list = [], words = t => clean((t?.Translation || []).find(x => !x.Language || /^en/i.test(x.Language))?.Text), ids = new Set(sys?.stations.map(s => s[3]));
-  for (const { Id, Alert: a } of json) {
-    const head = words(a?.HeaderText), body = words(a?.DescriptionText), text = (body || head).replace(/^Accessibility: /, ''); if (!text || /^no (delays?|alerts?)\b/i.test(text)) continue;
-    const span = (a.ActivePeriod || []).find(p => !(p.End <= now)); if (a.ActivePeriod?.length && (!span || span.Start > now + 7 * 86400)) continue;
-    const kind = /elevator/i.test(text) ? 'elevator' : /delay|\blate\b|single.track|cancel|\bheld\b|stopped|strike|suspend|bus bridge|not (running|stopping)/i.test(text) ? 'delay' : 'notice';
-    let stations = [...new Set((a.InformedEntity || []).map(e => e.StopId).filter(Boolean))].filter(id => !sys || ids.has(id)); if (stations.length > 15) stations = []; // all of them: about the whole line
-    list.push({ id: `caltrain-${Id}`, key: 'caltrain', kind, ...(head && body ? { title: head.replace(/^Accessibility: /, '').replace(/\.$/, ''), text: body } : headline(text, 'Caltrain notice')), stations: stations.length ? stations : stationsIn(text, sys), from: span?.Start || null, until: span?.End || null });
-  }
-  return list;
-}
-
 const SOON = /schedule|holiday|closed|closure|no service|construction/i;
 const weight = a => a.kind === 'delay' ? 0 : a.kind === 'notice' && SOON.test(a.title + a.text) ? 1 : a.kind === 'elevator' ? 2 : 3;
 
@@ -72,7 +60,6 @@ export function serviceAlerts({ systems = [], now, get = fetch, changed = () => 
   const jobs = [
     job(120, bart('bsa'), json => bartAlerts(json, sysOf('bart'))),
     job(600, bart('elev'), json => bartAlerts(json, sysOf('bart'))),
-    job(300, CALTRAIN + 'api/v1/servicealerts/Caltrain', json => caltrainAlerts(json, sysOf('caltrain'), now())),
   ];
   let timer = null, shown = '[]';
   const list = () => {

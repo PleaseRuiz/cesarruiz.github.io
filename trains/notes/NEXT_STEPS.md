@@ -14,6 +14,9 @@ planner, search, day), `map/packs.js`, `map/ride.js` (camera that rides along), 
 finished map, README, an independent review with fixes, the pull request text. Two or three helpers at a time. Start one with the Workflow tool:
 `scriptPath` = this folder's `builders.js`, `args` = `{ "parts": ["scene"], "effort": "xhigh" }` (high for pictures and detail).
 
+**Caltrain's website is off limits** (its terms forbid automated reading; `credits.md`). The relay changed with that: it now answers `/bart` and `/rest`, which
+version 1's `config.js` does not know. That matters only if version 1 were put online together with the relay.
+
 **The rules of the run:** usage limits are set by the owner's message for each run; push only to this branch; no merge, no deploy, no preview update.
 
 **May be gone:** the scratch folder named below was temporary (map downloads, recordings, test pages). `work/` here holds the scripts that made them.
@@ -144,13 +147,13 @@ layers `landmarks` and `trains`, buildings `d-building` (fill-extrusion), then l
 export function liveFeeds({ systems, now, changed, relay, get = fetch, hidden = () => document.hidden }) -> {
   start(), stop(),                     // polls politely: not while the page is hidden, not for a system that is switched off, backing off after failures
   want(key, on),                       // a system was switched on or off, or its data has just loaded
-  status(key) -> { state: 'live' | 'timetable', source: 'BART' | 'Caltrain' | 'Amtraker' | '511' | null, at: secondsSince1970 | null },
+  status(key) -> { state: 'live' | 'timetable', source: 'BART' | 'Amtraker' | '511' | null, at: secondsSince1970 | null },
 }
 ```
 A feed sets `sys.live = { time, source, trips: Map(tripId or train number -> report) }` (or null when too old), calls `apply(sys)` and then `changed(sys)`.
 report: `{ stops:[{id?,k?,arr?,dep?,late?,platform?}], at?, time?, cancelled?, date?, cars? }` as `plan()` in engine.js reads it; `cars` is BART's train length. **`lateAt(run, t)` in engine.js** gives the lateness to show (seconds, at the next stop); call a train late from 90 seconds on.
 ```js
-export function serviceAlerts({ now, get = fetch, changed, hidden }) -> { start(), stop(), list() -> [{ id, key:'bart'|'caltrain', kind:'delay'|'elevator'|'notice', title, text, stations:[station id], from, until }] }
+export function serviceAlerts({ now, get = fetch, changed, hidden }) -> { start(), stop(), list() -> [{ id, key:'bart', kind:'delay'|'elevator'|'notice', title, text, stations:[station id], from, until }] }
 ```
 
 ### lib/planner.js and lib/search.js
@@ -184,6 +187,11 @@ ride.closer(1.3); ride.stop(); ride.run
 through(sys, t) -> Uint16Array(288)   // vehicles out every five minutes of the day that holds t, 3 AM to 3 AM; strip(t) -> { ymd, from, to }; STEP = 300 seconds
 ```
 
+### What is live, and what may be asked
+Without the relay (the state it ships in): BART and Amtrak / Capitol Corridor / Gold Runner are live; Caltrain, SMART, Muni, VTA and the ferries
+follow their timetables, and the page says so plainly wherever it matters. With a relay and a 511.org key those five become live too. **Never read
+caltrain.com, from the page or while testing: its terms of use forbid automated access.** Service alerts are BART's only.
+
 ### Extras that exist already
 `sw.js` (offline copy: register it only on https and outside frames, then `postMessage` it the list of addresses the page loaded), `manifest.webmanifest`, `icons/icon.svg`, `icons/icon-192.png`, `icons/icon-512.png`,
 `icons/apple-180.png` (for apple-touch-icon). The page links them. The share image is made last, from the finished map.
@@ -205,8 +213,7 @@ const { chromium } = require('playwright');
 const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] });
 ```
 The test browser has no route to outside hosts; answer live requests with `page.route` from recorded files. Real recordings (public feeds) are in S:
-`samples/<epoch>.etd.json` + `<epoch>.rt.pb` (BART's board and its trip feed at the same second, every 15 s), `samples_ct/<epoch>.{vp,tu,<station>}.json` (Caltrain GPS,
-trip updates, station boards), `samples_amt/<epoch>.json` (Amtraker). They are still being recorded; the evening of Dec 23, 2026 in California.
+`samples/<epoch>.etd.json` + `<epoch>.rt.pb` (BART's board and its trip feed at the same second, every 15 s), `samples_amt/<epoch>.json` (Amtraker). The evening of Dec 23, 2026 in California.
 To show a chosen time, use the page's own clock or override `Date.now` with `addInitScript`. MapLibre's typings and some source are in `S/ref/package/`.
 
 ## Raw map data already downloaded (S/dl)

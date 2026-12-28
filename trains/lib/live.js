@@ -2,7 +2,7 @@
 import { runsOn, out, apply } from './engine.js';
 import { nearest, at as along, hav, RAD } from './geo.js';
 import { line } from './look.js';
-import { RELAY, BART, BART_KEY, CALTRAIN, AMTRAKER } from '../settings.js';
+import { RELAY, BART, BART_KEY, AMTRAKER } from '../settings.js';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const plain = id => String(id ?? '').replace(/^[A-Z][A-Z0-9]:/, ''); // 511 writes SF:11996421_M11 for San Francisco's trip 11996421_M11
@@ -181,60 +181,6 @@ export function tripFeed(sys, { time, updates }, now) {
   return { time, trips: remember(sys, trips) };
 }
 
-// ---- Caltrain --------------------------------------------------------------------------------------------------
-
-/** Caltrain's own positions (by way of the relay). */
-export function gpsFeed(sys, json, now) {
-  const time = json.Header?.Timestamp, run = finder(sys, now), trips = new Map(); if (!(Math.abs(now - time) < 600)) throw Error('old');
-  for (const { Vehicle: v } of json.Entities || []) {
-    const r = v?.Trip && run(v.Trip.TripId), p = v?.Position; if (r && p?.Latitude && v.Timestamp > now - 600) trips.set(r.trip[0], { at: [p.Longitude, p.Latitude], time: v.Timestamp, date: r.ymd, stops: [] });
-  }
-  return { time, trips };
-}
-
-/**
- * The station boards on Caltrain's website. Each lists the next three trains at each platform, and each is kept there for five
- * minutes, so asking again sooner tells nothing new. Every round therefore asks the few stations that together say most about the
- * trains out now: those not heard of for longest, and the stations they reach soonest.
- */
-export function stationBoards(sys) {
-  const asked = new Map(), heard = new Map(); // station index -> time; run key -> { run, time, stops: k -> { k, arr, dep, time } }
-  function pick(t, most = 3) {
-    const runs = runsOn(sys, t).filter(r => !r.cancelled && r.D[0] < t + 420 && r.A[r.A.length - 1] > t - 30), boards = new Map(), chosen = [], need = new Map();
-    for (const r of runsOn(sys, t)) if (!r.cancelled) for (let k = 0; k < r.D.length - 1; k++) if (r.D[k] > t + 20 && r.D[k] < t + 14400) { const b = r.pat.ids[k]; (boards.get(b) || boards.set(b, []).get(b)).push([r.D[k], r, k]); }
-    for (const l of boards.values()) l.sort((a, b) => a[0] - b[0]).splice(3);
-    for (const r of runs) { const h = heard.get(r.key); need.set(r, h ? clamp((t - h.time) / 300, .1, 2) : 4); }
-    const worth = new Map(); // station index -> [[run, worth]]
-    for (const l of boards.values()) for (const [due, r, k] of l) if (need.has(r)) { const i = r.pat.stops[k]; if (t - (asked.get(i) ?? 0) > 295) (worth.get(i) || worth.set(i, []).get(i)).push([r, 1 / (1 + (due - t) / 900)]); }
-    const seen = new Set();
-    while (chosen.length < (runs.some(r => need.get(r) === 4) ? most + 1 : most)) {
-      let best = .25, i; for (const [s, l] of worth) { const w = l.reduce((a, [r, w]) => a + (seen.has(r) ? .1 : 1) * w * need.get(r), 0); if (w > best) { best = w; i = s; } }
-      if (i === undefined) break;
-      for (const [r] of worth.get(i)) seen.add(r); worth.delete(i); chosen.push(i);
-    }
-    return chosen;
-  }
-  function add(i, json, now) {
-    asked.set(i, now); const run = finder(sys, now); let n = 0;
-    for (const platform of json.data) for (const { TripUpdate: u } of platform.predictions || []) {
-      const r = u?.Trip && run(u.Trip.TripId), time = u?.Timestamp || now; if (!r || time < now - 900) continue;
-      const h = heard.get(r.key) || { run: r, time: 0, stops: new Map() }; heard.set(r.key, h); h.run = r; h.time = Math.max(h.time, time); n++;
-      for (const s of u.StopTimeUpdate || []) { const k = r.pat.ids.indexOf(s.StopId); if (k >= 0) h.stops.set(k, { k, arr: k ? s.Arrival?.Time : undefined, dep: s.Departure?.Time, time }); }
-    }
-    return n;
-  }
-  function trips(now) {
-    const out = new Map();
-    for (const [key, { run, time, stops }] of heard) {
-      if (run.end < now - 7200 || time < now - 900) { heard.delete(key); continue; }
-      const l = [...stops.values()].sort((a, b) => a.k - b.k).filter(s => s.time > time - 120 || (s.dep || s.arr) < now); // ahead, only the newest word counts
-      if (l.length) out.set(run.trip[0], { stops: l, date: run.ymd });
-    }
-    return out;
-  }
-  return { pick, add, trips, asked };
-}
-
 // ---- Amtrak, Capitol Corridor, Gold Runner ---------------------------------------------------------------------
 
 const AMTRAK = { SKN: 'Stockton', SKT: 'Stockton Cabral', ACA: 'Antioch-Pittsburg', LOD: 'Lodi' }; // stations the Gold Runner's timetable numbers its own way
@@ -280,10 +226,11 @@ export function amtraker(sys, json, now) {
   return { time: newest || now, trips };
 }
 
-// ---- 511's vehicles: SMART, Muni, VTA, ferries -----------------------------------------------------------------
+// ---- 511's vehicles: Caltrain, SMART, Muni, VTA, ferries -------------------------------------------------------
 
-const AGENCY = { SA: 'smart', SF: 'muni', SC: 'vta', GF: 'ferry', GG: 'ferry', SB: 'ferry' };
-const lineKey = (sys, route) => sys.key === 'smart' ? 'smart' : sys.key === 'vta' ? route.replace(/ Line$/i, '').replace(/^Ora?nge$/i, 'orange').toLowerCase() : route.replace(/-\d+$/, '').toUpperCase();
+const AGENCY = { CT: 'caltrain', SA: 'smart', SF: 'muni', SC: 'vta', GF: 'ferry', GG: 'ferry', SB: 'ferry' };
+const OWN = { smart: /^smart$/i, caltrain: /^(local|limited|express|south county)\b/i }; // their route names, for a feed that does not say whose vehicle it is
+const lineKey = (sys, route) => sys.key === 'smart' ? 'smart' : sys.key === 'caltrain' ? (/^south county$/i.test(route) ? 'South County' : 'caltrain') : sys.key === 'vta' ? route.replace(/ Line$/i, '').replace(/^Ora?nge$/i, 'orange').toLowerCase() : route.replace(/-\d+$/, '').toUpperCase();
 
 /** Reads vehicles for one system, feed after feed. A vehicle whose trip is unknown goes to the run of its line and direction that it fits best, one vehicle to one run, or is left out. */
 export function vehicles(sys) {
@@ -300,7 +247,7 @@ export function vehicles(sys) {
       const f = clamp((d - pd[i - 1]) / (pd[i] - pd[i - 1] || 1), 0, 1); return v.time - (r.base + r.prof[2 * i - 1] + f * (r.prof[2 * i] - r.prof[2 * i - 1]));
     };
     for (const raw of feed.vehicles) {
-      if (raw.agency ? AGENCY[raw.agency] !== sys.key : !(sys.key === 'smart' ? /^smart$/i.test(raw.route) : names.has(lineKey(sys, raw.route))) && !run(raw.trip)) continue;
+      if (raw.agency ? AGENCY[raw.agency] !== sys.key : !(OWN[sys.key] ? OWN[sys.key].test(raw.route) : names.has(lineKey(sys, raw.route))) && !run(raw.trip)) continue;
       if (raw.time < now - 300 || !raw.at[0]) continue;
       const old = past.get(raw.id), v = { ...raw, spots: new Map(), bearing: raw.bearing || (old && hav(old.at, raw.at) > 40 ? way(old.at, raw.at) : old?.bearing) }, r = v.trip && run(v.trip);
       kept.set(v.id, { at: v.at, bearing: v.bearing, key: old?.key });
@@ -328,8 +275,8 @@ const way = (a, b) => (Math.atan2((b[0] - a[0]) * Math.cos(a[1] * RAD), b[1] - a
 export function liveFeeds({ systems, now, changed, relay = RELAY, get = fetch, hidden = () => document.hidden }) {
   const on = new Set(), readers = new Map(), sysOf = key => [...systems.values()].find(s => s.key === key);
   const reader = (sys, name, make) => { const k = name + sys.key, r = readers.get(k); if (r?.sys === sys) return r.read; const read = make(sys); readers.set(k, { sys, read }); return read; };
-  const ask = async (url, as, fresh = true) => {
-    const r = await get(url, { credentials: 'omit', referrerPolicy: 'no-referrer', ...fresh && { cache: 'no-store' }, ...AbortSignal.timeout && { signal: AbortSignal.timeout(15000) } });
+  const ask = async (url, as) => {
+    const r = await get(url, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', ...AbortSignal.timeout && { signal: AbortSignal.timeout(15000) } });
     if (!r.ok) throw Error('HTTP ' + r.status);
     return as === 'json' ? r.json() : parse(new Uint8Array(await r.arrayBuffer()));
   };
@@ -339,17 +286,8 @@ export function liveFeeds({ systems, now, changed, relay = RELAY, get = fetch, h
       base && via('BART', 30, async ([sys]) => [[sys, tripFeed(sys, await ask(base + '/bart'), now())]]),
       via('BART', 30, async ([sys]) => { const json = await ask(`${BART}etd.aspx?cmd=etd&orig=ALL&key=${BART_KEY}&json=y`, 'json'); return [[sys, reader(sys, 'board', bartBoard)(json, now())]]; }),
     ] },
-    { keys: ['caltrain'], keep: 900, ways: [
-      base && via('Caltrain', 30, async ([sys]) => [[sys, gpsFeed(sys, await ask(base + '/caltrain', 'json'), now())]]),
-      via('Caltrain', 60, async ([sys]) => {
-        const b = reader(sys, 'boards', stationBoards), list = b.pick(now());
-        const got = await Promise.allSettled(list.map(async i => b.add(i, await ask(`${CALTRAIN}stops/${encodeURIComponent(sys.stations[i][3])}/predictions`, 'json', false), now())));
-        if (list.length && got.every(g => g.status === 'rejected')) throw Error('no board');
-        const trips = b.trips(now()); return [[sys, { time: got.length ? now() : sys.live?.time || now(), trips }]];
-      }),
-    ] },
     { keys: ['amtrak'], keep: 900, ways: [via('Amtraker', 180, async ([sys]) => [[sys, amtraker(sys, await ask(AMTRAKER, 'json'), now())]])] },
-    { keys: ['smart', 'muni', 'vta', 'ferry'], keep: 300, ways: [base && via('511', 66, async list => {
+    { keys: ['caltrain', 'smart', 'muni', 'vta', 'ferry'], keep: 300, ways: [base && via('511', 66, async list => {
       const feed = await ask(base + '/rest'); return list.map(sys => [sys, reader(sys, 'vehicles', vehicles)(feed, now())]);
     })] },
   ].map(j => ({ ...j, ways: j.ways.filter(Boolean), due: 0, asked: 0, busy: false }));

@@ -1,7 +1,6 @@
 // A Cloudflare Worker (free plan) that passes live reports on to the page, for the feeds a browser may not read itself.
-//   /bart      BART's trip feed, as it is
-//   /caltrain  Caltrain's train positions, as they are
-//   /rest      from 511.org's feed of the whole region, only what the page draws: SMART, Muni rail and cable cars, VTA light rail, ferries
+//   /bart  BART's trip feed, as it is
+//   /rest  from 511.org's feed of the whole region, only what the page draws: Caltrain, SMART, Muni rail and cable cars, VTA light rail, ferries
 //
 // 511.org gives one key 60 requests an hour. Cloudflare's cache is separate in every city, so a single Durable Object ("Gate") does all
 // the asking and remembers when it last did. The key is a secret named KEY_511: it is never sent on, logged, or part of an error.
@@ -15,14 +14,13 @@
 // then: npx wrangler deploy, and: npx wrangler secret put KEY_511
 const OPEN = {
   '/bart': { url: 'https://api.bart.gov/gtfsrt/tripupdate.aspx', type: 'application/x-protobuf', keep: 15 },
-  '/caltrain': { url: 'https://www.caltrain.com/files/rt/vehiclepositions/CT.json', type: 'application/json', keep: 20 },
 };
 const EVERY = 65, REST = 'https://api.511.org/transit/vehiclepositions?agency=RG&api_key=';
 const HEAD = { 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' };
 
 const RAIL = new Set(['J', 'K', 'L', 'M', 'N', 'T', 'F', 'CA', 'PH', 'PM']), LIGHT = /^(blue|green|ora?nge)( line)?$/i, BOATS = /^(TRIA|AISF|TBSF|LSSF|SSSF|OAS|HB|OA|RCH|SEA|SSF|VJO)(-\d+)?$/;
-const mine = (agency, route) => agency === 'SA' || agency === 'GF' || agency === 'SB' || (agency === 'SF' ? RAIL.has(route) : agency === 'SC' ? LIGHT.test(route) : agency === 'GG' ? BOATS.test(route)
-  : !agency && (RAIL.has(route) || LIGHT.test(route) || BOATS.test(route) || /^smart$/i.test(route)));
+const mine = (agency, route) => agency === 'CT' || agency === 'SA' || agency === 'GF' || agency === 'SB' || (agency === 'SF' ? RAIL.has(route) : agency === 'SC' ? LIGHT.test(route) : agency === 'GG' ? BOATS.test(route)
+  : !agency && (RAIL.has(route) || LIGHT.test(route) || BOATS.test(route) || /^(smart$|local\b|limited$|express$|south county$)/i.test(route)));
 
 /** Keeps the header and the vehicles the page can use, copying bytes and decoding only the two or three short ids that decide. Throws if it is not a whole GTFS-realtime feed. */
 export function sift(b) {
