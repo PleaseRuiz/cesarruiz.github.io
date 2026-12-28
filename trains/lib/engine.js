@@ -48,21 +48,22 @@ export function plan(run, report) {
   run.live = false; run.late = 0; run.cancelled = false; run.report = null;
   if (!report || (report.date && report.date !== run.ymd)) return run;
   if (report.cancelled) { run.cancelled = true; run.report = report; return run; }
-  const late = Array(n);
+  const late = Array(n), gone = Array(n), most = report.date ? 28800 : 7200; // hours late is believed only of a report that names its day
   if (report.at && report.time) { // where it was, and when: compare with when it was due there
     const [off, d] = nearest(run.track, report.at); let i = 1;
     while (i < n - 1 && pat.d[i] < d) i++;
     const f = Math.max(0, Math.min(1, (d - pat.d[i - 1]) / (pat.d[i] - pat.d[i - 1]))), l = report.time - (D[i - 1] + f * (A[i] - D[i - 1]));
-    if (off < 1000 && Math.abs(l) < 7200) late.fill(d < pat.d[0] + 150 ? Math.max(0, l) : l);
+    if (off < 1000 && l > -7200 && l < most) late.fill(d < pat.d[0] + 150 ? Math.max(0, l) : l);
   }
   for (const s of report.stops || []) {
     const i = s.k ?? pat.ids.indexOf(s.id); if (!(i >= 0 && i < n)) continue;
     const l = s.arr ? s.arr - A[i] : s.dep ? s.dep - D[i] : s.late;
-    if (l !== undefined && Math.abs(l) < 7200) late[i] = l;
+    if (l > -7200 && l < most) late[i] = l;
+    if (s.arr && s.dep && s.dep - D[i] > -7200 && s.dep - D[i] < most) gone[i] = s.dep - D[i]; // it may leave later than it came
   }
   let l = late.find(x => x !== undefined); if (l === undefined) return run;
   run.late = l; run.live = true; run.report = report;
-  for (let i = 0; i < n; i++) { l = late[i] ?? l; A[i] += l; D[i] += l; if (i) A[i] = Math.max(A[i], D[i - 1] + 10); D[i] = Math.max(D[i], A[i]); }
+  for (let i = 0; i < n; i++) { l = late[i] ?? l; A[i] += l; l = gone[i] ?? l; D[i] += l; if (i) A[i] = Math.max(A[i], D[i - 1] + 10); D[i] = Math.max(D[i], A[i]); }
   return run;
 }
 
@@ -73,6 +74,13 @@ export function apply(sys) {
 
 /** Index of the next stop at time t (the stop it stands at counts); the number of stops once it has finished. */
 export function next(run, t) { let i = 0; while (i < run.D.length && t >= run.D[i]) i++; return i; }
+
+/** Seconds behind the timetable at time t, at the stop it is heading for or standing at. BART's reports say it outright: its printed timetable hides the seconds. */
+export function lateAt(run, t) {
+  if (!run.live) return 0;
+  const { A, D, base, prof, pat, report } = run, n = D.length, i = Math.min(next(run, t), n - 1), told = report.stops?.find(s => (s.k ?? pat.ids.indexOf(s.id)) === i)?.late;
+  return told ?? (!i || (t >= A[i] && i < n - 1) ? D[i] - base - prof[2 * i + 1] : A[i] - base - prof[2 * i]);
+}
 
 /** Metres along the track at time t, easing out of and into stations. */
 export function where(run, t) {

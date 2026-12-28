@@ -89,6 +89,18 @@ test('live reports move a train, and only that train', () => {
   put(null); assert.deepEqual([...r.A], plain);
 });
 
+test('a train that comes on time and leaves late is late from there on, and hours late only on its own day', () => {
+  const sys = load('caltrain'), t = noon(sys), runs = E.runsOn(sys, t), r = E.out(runs, t).find(r => r.pat.d.length > 8 && E.next(r, t) > 1 && E.next(r, t) < r.D.length - 3);
+  const A = [...r.A], D = [...r.D], k = E.next(r, t), put = rep => { sys.live = { trips: new Map([[r.trip[0], rep]]) }; E.apply(sys); };
+  put({ stops: [{ k, arr: A[k], dep: D[k] + 120 }] });
+  assert.equal(r.A[k], A[k]); assert.equal(r.D[k], D[k] + 120); assert.equal(r.A[k + 1], A[k + 1] + 120);
+  assert.equal(E.lateAt(r, A[k] - 5), 0); assert.equal(E.lateAt(r, A[k] + 5), 120); assert.equal(E.lateAt(r, r.A[k + 1] - 5), 120); assert.equal(E.lateAt(r, r.A.at(-1) + 30), 120);
+  put({ stops: [{ k, arr: A[k] + 90, late: 0 }] }); assert.equal(E.lateAt(r, A[k]), 0); assert.equal(E.lateAt(r, r.A[k + 1] - 5), 90); // what the report says itself goes first
+  put({ date: r.ymd, stops: [{ k, arr: A[k] + 14000 }] }); assert.ok(r.live && r.A.at(-1) === A.at(-1) + 14000 && E.lateAt(r, t) === 14000);
+  put({ stops: [{ k, arr: A[k] + 14000 }] }); assert.ok(!r.live && E.lateAt(r, t) === 0 && r.A.at(-1) === A.at(-1));
+  put({ date: r.ymd, stops: [{ k, arr: A[k] - 9000 }] }); assert.ok(!r.live);
+});
+
 test('departures are in order, in the future, and never the end of the line', () => {
   for (const { key } of SYSTEMS) {
     const sys = load(key), t = noon(sys);
