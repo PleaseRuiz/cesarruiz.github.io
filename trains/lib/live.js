@@ -203,27 +203,28 @@ export function amtraker(sys, json, now, was = new Map()) {
     let time = when(t.lastValTS); if (time > now + 180) time -= Math.ceil((time - now - 180) / 3600) * 3600;
     if (!run || !(time > now - 900)) continue;
     newest = Math.max(newest, time);
-    const stops = [], n = run.D.length, pd = run.pat.d, [off, d] = nearest(run.track, [t.lon, t.lat]), mps = (t.velocity || 0) * .447, id = run.key; let i = 0, way;
+    const stops = [], n = run.D.length, pd = run.pat.d, [off, d] = nearest(run.track, [t.lon, t.lat]), mps = (t.velocity || 0) * .447, id = run.key; let i = 0, way, there;
     run.pat.stops.forEach((st, k) => {
       const s = calls.get(st); if (!s) return;
       const arr = when(s.arr || s.dep), dep = when(s.dep || s.arr); if (!(arr || dep)) return;
       stops.push({ k, arr: k ? arr : undefined, dep }); if (s.status === 'Departed') i = k + 1;
     });
+    if (t.trainState === 'Completed') { i = n; for (const s of stops) { if (s.arr) s.arr = Math.min(s.arr, time); s.dep = Math.min(s.dep, time); } }
     const at = k => stops.find(s => s.k === k), old = was.get(id), same = old && Math.abs(old.d - d) < 350 && mps < 3; // same: it stood there before
-    const since = same || old?.time === time ? old.since : time; was.set(id, { time, since, d }); const from = since < time - 100 ? Math.min(now, time + 300) : time; // from: until when it stands, if it does
+    const since = same || old?.time === time ? old.since : time; was.set(id, { time, since, d }); const from = since < time - 100 ? Math.min(now, time + 300) + 250 : time; // from: until when it stands, if it does
     if (off < 800) {
       if (i < n - 1 && at(i) && d > pd[i] + 100 && mps > 3) { at(i).dep = Math.min(at(i).dep, time - (d - pd[i]) / mps); at(i).arr = Math.min(at(i).arr, at(i).dep - 30); i++; } // it has left, though the list does not say so yet
       const here = at(i), last = at(i - 1), left = pd[i] - d;
       if (here && Math.abs(left) < 500 && (mps < 3 || left > 0)) { // standing at the platform, or rolling up to it. Half of them leave within two minutes; one that has stood there for two reports stays until a report says otherwise
-        if (i) here.arr = Math.min(here.arr, time); here.dep = Math.max(here.dep, from + 110);
+        if (i) here.arr = Math.min(here.arr, time); else if (t.trainState !== 'Predeparture') there = since; here.dep = Math.max(here.dep, from + 110);
       } else if (i > 0 && i < n && d >= pd[i - 1] - 500 && left > 200) {
         // Between two stations: it goes on at the speed it had (over 653 reports nothing foretold the next three minutes better), or, if it stood, sets off before long. What then remains goes by the timetable's pace, or Amtrak's own forecast where that can be true.
         const long = pd[i] - pd[i - 1], drive = run.prof[2 * i] - run.prof[2 * i - 1], f = Math.max(.001, (d - pd[i - 1]) / long), rest = (1 - f) * drive, fast = mps > 25 ? time + left / .85 / mps : Infinity;
-        const t1 = mps < .5 ? from + 60 : time, d1 = Math.max(d, pd[i - 1]), d2 = Math.min(d1 + (time + 300 - t1) * (mps < .5 ? 14 : Math.max(8, .93 * mps)), pd[i] - 50);
-        const arr = Math.max(Math.min(here?.arr > time + .7 * rest && here.arr < time + 1.8 * rest + 120 ? here.arr : time + rest, fast), t1 + (d2 - d1) / 45 + (pd[i] - d2) / long * drive / 1.2, left < 2500 ? time + left / Math.max(6, mps) : 0), t2 = Math.min(time + 300, arr - 45); // close to a station it speeds up no more
+        const pace = mps < .5 ? 14 : Math.max(8, .93 * mps), t1 = mps < .5 ? from + 60 : time, end = Math.max(time + 300, t1 + 60), d1 = Math.max(d, pd[i - 1]), d2 = Math.min(d1 + (end - t1) * pace, pd[i] - 50);
+        const arr = Math.max(Math.min(here?.arr > time + .7 * rest && here.arr < time + 1.8 * rest + 120 ? here.arr : time + rest, fast), t1 + (d2 - d1) / pace + (pd[i] - d2) / long * drive / 1.2, left < 2500 ? time + left / Math.max(6, mps) : 0), t2 = Math.min(end, arr - 45); // close to a station it speeds up no more
         if (here) { here.arr = arr; here.dep = Math.max(here.dep, arr + 120); } else stops.push({ k: i, arr });
         const gone = last?.dep < time - 5 && d > pd[i - 1] + 100 ? last.dep : Math.min(time - f * (arr - time) / (1 - f), time - 5); if (last) { last.dep = gone; last.arr = Math.min(last.arr ?? gone, gone); } else stops.push({ k: i - 1, dep: gone });
-        if (t2 > t1 + 10 && d2 >= d1) way = { k: i, t1, d1, t2, d2: Math.min(d2, d1 + (t2 - t1) * Math.max(14, mps)) };
+        if (t2 > t1 + 10 && d2 >= d1) way = { k: i, t0: time, t1, d1, t2, d2: Math.min(d2, d1 + (t2 - t1) * Math.max(14, mps)) };
       }
     }
     if (!stops.length) continue;
@@ -233,7 +234,7 @@ export function amtraker(sys, json, now, was = new Map()) {
     });
     const away = Math.max((stops[0].dep || stops[0].arr) - now, now - (stops[stops.length - 1].arr || stops[stops.length - 1].dep), 0), no = run.trip[0];
     if (near.has(no) && near.get(no) <= away) continue; // the same train yesterday and today: the one on the map now
-    near.set(no, away); trips.set(no, { stops, date: run.ymd, time, way });
+    near.set(no, away); trips.set(no, { stops, date: run.ymd, time, way, there });
   }
   // Amtraker renews its answer every three minutes and has it out within one more: the best time to ask again.
   const last = made.sort((a, b) => a - b)[made.length >> 1] + 60, ask = last + 180 * Math.ceil((now + 120 - last) / 180);

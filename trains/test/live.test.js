@@ -95,6 +95,30 @@ test('Amtraker: between two reports a train goes on at the speed it had, one tha
   assert.ok(where(again, seen + 900) > there + 1000, 'not for ever');
 });
 
+test('Amtraker: a train that stands or crawls never shoots to its next stop, rests while it is seen standing, and once it is there it is gone', () => {
+  const { at: t, trains } = json('fixtures/amtraker.json'), sys = load('amtrak'), iso = s => new Date(s * 1000).toISOString(), byNo = no => runsOn(sys, t).find(r => r.trip[1] === no && r.live);
+  const tell = (list, now, was) => { sys.live = amtraker(sys, list, now, was); apply(sys); }; tell(trains, t, new Map()); const seen = Date.parse(trains['548'][0].lastValTS) / 1000, { track, pat } = byNo('548'), next = pat.d.findIndex(d => d > where(byNo('548'), seen));
+  const say = (no, d, mph, time, more = {}) => { const x = clone(trains[no][0]), p = along(byNo(no)?.track || track, d).p; return { [no]: [{ ...x, lon: p[0], lat: p[1], velocity: mph, lastValTS: iso(time), updatedAt: iso(time + 20), ...more }] }; };
+  for (const left of [900, 2500, 4000, 6000, 9000]) for (const mph of [0, 2, 8, 20, 45, 79]) {
+    if (pat.d[next] - left < pat.d[next - 1] + 200) continue; tell(say('548', pat.d[next] - left, mph, seen), t, new Map()); const r = byNo('548'); let d = where(r, seen);
+    for (let s = seen + 1; s < seen + 3000; s++) { const e = where(r, s); assert.ok(e >= d - .01 && e - d < 52, `${left} m short at ${mph} mph: ${Math.round((e - d) * 2.237)} mph after ${Math.round(s - seen)} s`); d = e; }
+  }
+  for (const d of [pat.d[next], pat.d[next] - 4000]) { // at a platform and out on the line: seen there twice, it does not move before the page has asked again
+    const was = new Map(); tell(say('548', d, 0, seen), t, was); tell(say('548', d, 0, seen + 180), t + 180, was); const r = byNo('548'); for (let s = t + 180; s < t + 480; s += 5) assert.ok(Math.abs(where(r, s) - d) < 1, `${Math.round(s - t - 180)} s after the second answer`);
+  }
+  // Oakland: it ends some hundred metres before the timetable's point. Reported as finished it stays away, however often that is said.
+  const was = new Map(), end = track.len - 500, all = trains['548'][0].stations.map(s => ({ ...s, status: 'Departed' })); for (const k of [0, 180, 360]) { tell(say('548', end, 0, seen + 1500 + k, { trainState: 'Completed', stations: all }), t + 1500 + k, was); const r = byNo('548'); assert.ok(!out(runsOn(sys, t), t + 1560 + k).includes(r), 'arrived once'); }
+});
+
+test('Amtraker: a train from far away that stands at its first stop here is on the map', () => {
+  const { at: t, trains } = json('fixtures/amtraker.json'), sys = load('amtrak'), iso = s => new Date(s * 1000).toISOString(); sys.live = amtraker(sys, trains, t); apply(sys); const r = runsOn(sys, t).find(r => r.trip[1] === '717' && r.live), T = r.base + r.prof[1] + 300, x = clone(trains['717'][0]), [lon, lat] = r.track.line[0];
+  const say = (time, trainState) => ({ 717: [{ ...x, trainState, lon, lat, velocity: 0, lastValTS: iso(time), updatedAt: iso(time + 20), stations: x.stations.map(s => ({ ...s, status: 'Enroute', arr: iso(Date.parse(s.schArr || s.schDep) / 1000 + 600), dep: iso(Date.parse(s.schDep || s.schArr) / 1000 + 600) })) }] });
+  for (const [state, seen] of [['Active', true], ['Predeparture', false]]) { // one that has not set out at all yet waits out of sight
+    const was = new Map(); for (const k of [0, 180]) { sys.live = amtraker(sys, say(T + k, state), T + k + 60, was); apply(sys); }
+    assert.ok(r.live && r.D[0] > T + 400, 'it stands until the next answer'); for (const s of [241, 300, 340]) { assert.equal(out(runsOn(sys, t), T + s).includes(r), seen, state); assert.equal(where(r, T + s), r.pat.d[0]); }
+  }
+});
+
 // --- 511: made up from the timetable; the real feed has never been seen
 const AGENCIES = { caltrain: 'CT', smart: 'SA', muni: 'SF', vta: 'SC', ferry: 'SB' }, NOISE = [{ id: 'SF:1', trip: 'SF:9_M11', route: 'SF:38R' }, { id: 'SC:2', trip: 'SC:77', route: 'SC:22' }, { id: 'AC:3', trip: 'AC:5', route: 'AC:F' }, { id: 'GG:4', trip: 'GG:6', route: 'GG:101' }];
 function made(sys, t, { ids = true, prefix = true, late = 100, bearing = true } = {}) {

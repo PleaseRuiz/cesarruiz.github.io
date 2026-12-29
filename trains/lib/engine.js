@@ -58,7 +58,8 @@ export function runsOn(sys, t) {
 export const over = run => (run.pat.on ? run.D : run.A)[run.D.length - 1];
 
 /** The runs to draw at time t: from a minute before leaving until 40 seconds after they are over. */
-export const out = (runs, t) => runs.filter(r => !r.cancelled && r.D[0] - 60 < t && t < over(r) + 40);
+export const starts = run => Math.min(run.D[0] - 60, run.report?.there ?? Infinity); // there: since when it was seen standing at its first stop
+export const out = (runs, t) => runs.filter(r => !r.cancelled && starts(r) < t && t < over(r) + 40);
 
 /**
  * Work a live report into a run. Sets A and D (arrival and departure at each stop, in seconds since 1970), live, late (seconds) and cancelled.
@@ -82,7 +83,7 @@ export function plan(run, report) {
   let l = late.find(x => x !== undefined); if (l === undefined) return run;
   run.late = l; run.live = true; run.report = report;
   for (let i = 0; i < n; i++) { l = late[i] ?? l; A[i] += l; l = gone[i] ?? l; D[i] += l; if (i) A[i] = Math.max(A[i], D[i - 1] + 10); D[i] = Math.max(D[i], A[i]); }
-  const w = report.way; if (w && w.k > 0 && w.k < n && D[w.k - 1] < w.t1 && w.t1 < w.t2 && w.t2 < A[w.k] && pat.d[w.k - 1] <= w.d1 && w.d1 <= w.d2 && w.d2 <= pat.d[w.k]) run.way = w;
+  const w = report.way; if (w && w.k > 0 && w.k < n && D[w.k - 1] < (w.t0 ?? w.t1) && w.t1 < w.t2 && w.t2 < A[w.k] && pat.d[w.k - 1] <= w.d1 && w.d1 <= w.d2 && w.d2 <= pat.d[w.k]) run.way = w;
   return run;
 }
 
@@ -112,7 +113,7 @@ export function where(run, t) {
   const d = run.pat.d, n = d.length, { D, way: w } = run, i = next(run, t), up = START[run.sys.key] || 25;
   if (!i) return d[0]; if (i === n) return d[n - 1]; const a = comes(run, i); if (t >= a) return d[i];
   if (w?.k !== i) return leg(t, D[i - 1], d[i - 1], a, d[i], up, up);
-  return t < w.t1 ? leg(t, D[i - 1], d[i - 1], w.t1, w.d1, up, 0) : t < w.t2 ? leg(t, w.t1, w.d1, w.t2, w.d2, 0, 0) : leg(t, w.t2, w.d2, a, d[i], 0, up);
+  const t0 = w.t0 ?? w.t1; return t < w.t1 ? leg(Math.min(t, t0), D[i - 1], d[i - 1], t0, w.d1, up, 0) : t < w.t2 ? leg(t, w.t1, w.d1, w.t2, w.d2, 0, 0) : leg(t, w.t2, w.d2, a, d[i], 0, up);
 }
 /** Seconds to get up to speed and to brake: most trains here are electric and quick, Amtrak's are coaches behind a diesel. */
 const START = { amtrak: 75 };

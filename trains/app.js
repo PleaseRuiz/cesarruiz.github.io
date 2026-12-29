@@ -299,7 +299,7 @@ let short = false;
 async function stage() {
   scene = await makeScene($('map'), { base: 'scenery/', still, narrow: !roomy.matches, terrain: true, dark, missed() { if (!short) word(navigator.onLine ? 'Part of the map did not load. Reload the page to try again.' : 'Without a connection the map shows only what this browser has kept.', 15); short = true; } });
   const { map } = scene; map.on('render', () => { painted = map.areTilesLoaded(); }); map.getCanvas().setAttribute('aria-label', 'Map. Arrow keys move it, plus and minus change the distance.');
-  sights = landmarksLayer({ map, height: scene.height, air }); const height = p => Math.max(scene.height(p), sights.deck(p)); // trains cross on the bridges, not on the water below
+  sights = landmarksLayer({ map, height: scene.height, air, guest: () => ride?.run && trains.spot(ride.run)?.p }); const height = p => Math.max(scene.height(p), sights.deck(p)); // trains cross on the bridges, not on the water below
   trains = trainsLayer({ map, bundle, height, still });
   const put = () => { for (const [layer, slot] of [[sights.layer, scene.slots.landmarks], [trains.layer, scene.slots.trains]]) if (!map.getLayer(layer.id)) map.addLayer(layer, slot); };
   put(); let away = 0; const stopped = 'The map has stopped. Reload the page to see it again.';

@@ -362,9 +362,9 @@ export function brink(map, { projectionMatrix: p }) {
 }
 
 // --- the layer ---------------------------------------------------------------------------------------------------------------
-/** The landmarks. air(mood) -> [r, g, b]: the color of the sky at the horizon, 0 to 1. height(lngLat) -> drawn height of the ground in metres. deck(lngLat) in the result: drawn height of the railroad bridge at Benicia there, else 0, so that trains can ride on it. */
-export function landmarksLayer({ map, height, air }) {
-  const made = models(), { sites } = made, items = new Float32Array(SITES * 4), m = new Float32Array(16), d = new Float64Array(16), planes = new Float64Array(20); let gl = null, kit = null, mood = 0, full = true, dirty = true, sampled = 0;
+/** The landmarks. air(mood) -> [r, g, b]: the color of the sky at the horizon, 0 to 1. height(lngLat) -> drawn height of the ground in metres. guest() -> [lng, lat] | null: where the train is that the visitor rides with. deck(lngLat) in the result: drawn height of the railroad bridge at Benicia there, else 0, so that trains can ride on it. */
+export function landmarksLayer({ map, height, air, guest = () => null }) {
+  const made = models(), { sites } = made, items = new Float32Array(SITES * 4), glass = new Float32Array(SITES), m = new Float32Array(16), d = new Float64Array(16), planes = new Float64Array(20); let gl = null, kit = null, mood = 0, full = true, dirty = true, sampled = 0, last = 0;
   for (const s of sites) s.base = 0;
   const stale = () => { dirty = true; }, lost = () => { kit = null; }; // the page adds the layer again after the context is back, and it builds itself anew
   const listen = on => { for (const [name, f] of [['terrain', stale], ['moveend', stale], ['sourcedata', stale], ['webglcontextlost', lost]]) map[on ? 'on' : 'off'](name, f); };
@@ -387,17 +387,21 @@ export function landmarksLayer({ map, height, air }) {
     for (let r = 0; r < 4; r++) { d[r] = a[r] * k; d[4 + r] = -a[4 + r] * k; d[8 + r] = a[8 + r] * k; d[12 + r] = a[r] * x + a[4 + r] * y + a[12 + r]; } m.set(d);
     for (let i = 0; i < 4; i++) for (const [j, row, sign] of [[0, 0, 1], [4, 0, -1], [8, 1, 1], [12, 1, -1], [16, 0, 0]]) planes[j + i] = d[4 * i + 3] + sign * d[4 * i + row];
     if (dirty && performance.now() - sampled > 400) { dirty = false; sampled = performance.now(); for (const s of sites) if (s.ground) s.base = height(s.p) || 0; } else if (dirty && map.loaded()) map.triggerRepaint();
-    const [end, haze] = brink(map, args);
+    const [end, haze] = brink(map, args), here = eye(), g = guest(), ride = g && [(east(g[0]) - cx) / stretch - here[0], (north(g[1]) - cy) / stretch - here[1]], now = performance.now(), step = Math.min(.1, (now - last) / 1000) * 1.6; last = now;
     let any = false; items.fill(0);
     sites.forEach((s, i) => { // which are in view and large enough to see
       const e = (s.x - cx) / stretch, n = (s.y - cy) / stretch, tall = s.tall * up / (s.ground ? steep() : 1), z = s.base + tall / 2, reach = Math.hypot(s.reach, tall / 2) + 60, w = Math.max(planes[16] * e + planes[17] * n + planes[18] * z + planes[19] + reach * Math.hypot(planes[16], planes[17], planes[18]) , 1e-9);
       if (zoom < s.from || Math.max(tall, s.reach) / px * d[15] / w < 2 || (s.beyond && (!haze || w < .7 * end))) return;
       for (let j = 0; j < 20; j += 4) if (planes[j] * e + planes[j + 1] * n + planes[j + 2] * z + planes[j + 3] < -reach * Math.hypot(planes[j], planes[j + 1], planes[j + 2])) return;
+      if (s.ground && s.reach < 100) { // a tower between the eye and that train turns to glass
+        const f = ride ? clamp(((e - here[0]) * ride[0] + (n - here[1]) * ride[1]) / (ride[0] ** 2 + ride[1] ** 2), 0, .98) : 0, hides = ride && Math.hypot(e - here[0] - f * ride[0], n - here[1] - f * ride[1]) < s.reach + 15 && here[2] * (1 - f) < s.base + tall, to = hides ? .84 : 0;
+        if (glass[i] !== to) { glass[i] = to > glass[i] ? Math.min(to, glass[i] + step) : Math.max(to, glass[i] - step); map.triggerRepaint(); }
+      }
       any = true; items.set([e, n, s.base + (s.beyond ? 4096 : 0), (s.ground ? -1 : 1) / stretch / s.k], i * 4);
     });
     if (!any) return; if (!kit) { gl = context; build(); }
-    const near = px < 30, { starts } = made, far = [-args.projectionMatrix[10], args.projectionMatrix[14], args.nearZ * 1.02, haze], from = [...eye(), map.getPixelRatio()];
-    const use = ({ p, u }) => { gl.useProgram(p); gl.uniformMatrix4fv(u.uM, false, m); gl.uniform4fv(u.uDepth, far); gl.uniform4fv(u.uEye, from); gl.uniform4f(u.uSee, px, d[15], up, mood); gl.uniform4fv(u.uItem, items); gl.uniform1f(u.uSteep, steep()); gl.uniform3fv(u.uAir, air(mood)); return u; };
+    const near = px < 30, { starts } = made, far = [-args.projectionMatrix[10], args.projectionMatrix[14], args.nearZ * 1.02, haze], from = [...here, map.getPixelRatio()];
+    const use = ({ p, u }) => { gl.useProgram(p); gl.uniformMatrix4fv(u.uM, false, m); gl.uniform4fv(u.uDepth, far); gl.uniform4fv(u.uEye, from); gl.uniform4f(u.uSee, px, d[15], up, mood); gl.uniform4fv(u.uItem, items); gl.uniform1fv(u.uGlass, glass); gl.uniform1f(u.uSteep, steep()); gl.uniform3fv(u.uAir, air(mood)); return u; };
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     use(kit.body); gl.bindVertexArray(kit.solid.vao); gl.drawElements(gl.TRIANGLES, starts[near ? full ? 3 : 2 : 1], gl.UNSIGNED_INT, 0);
     gl.depthMask(false); gl.drawElements(gl.TRIANGLES, starts[near && full ? 5 : 4] - starts[3], gl.UNSIGNED_INT, starts[3] * 4);
@@ -450,21 +454,21 @@ float pixel(vec3 p) { return uSee.x * max(uM[0][3] * p.x + uM[1][3] * p.y + uM[2
 `;
 const BODY_V = HEAD + NEAR + `
 layout(location=0) in vec3 aAt; layout(location=1) in vec3 aOff; layout(location=2) in float aHalf; layout(location=3) in vec4 aColor; layout(location=4) in vec4 aNormal; layout(location=5) in vec4 aHow;
-flat out int vKind; out vec4 vColor; out vec4 vNormal; out vec3 vPlace; out float vThin; out float vNear; out float vAir;
+uniform float uGlass[${SITES}]; flat out float vGlass; flat out int vKind; out vec4 vColor; out vec4 vNormal; out vec3 vPlace; out float vThin; out float vNear; out float vAir;
 void main() {
   vec4 item = uItem[int(aHow.x)]; if (item.w == 0.) { gl_Position = vec4(0., 0., 2., 1.); return; }
   float only = step(2000., item.z); item.z -= 4096. * only;
-  vKind = int(aHow.y); vColor = aColor; vNormal = aNormal; vPlace = aAt + aOff;
+  vKind = int(aHow.y); vGlass = uGlass[int(aHow.x)]; vColor = aColor; vNormal = aNormal; vPlace = aAt + aOff;
   float rise = item.w < 0. ? uSee.z / uSteep : uSee.z; vec3 c = vec3(item.xy + aAt.xy * abs(item.w), item.z + aAt.z * rise); float px = pixel(c), least = aHow.z / 100. * (1. + .6 * smoothstep(20., 60., uSee.x)), s = max(1., (vKind == ${ROPE} ? .55 : least) * px / aHalf); // thin parts never get thinner than a set part of a pixel
   vThin = vKind == ${ROPE} ? min(1., 1.6 / s) * smoothstep(1.2, 4., least * 40. / px) : px;
   c += aOff * vec3(s, s, max(s, rise)); gl_Position = seen(c, px * 1.5); float gone = past(gl_Position.w); vNear = vKind == ${SHADE} || vKind == ${GLOW} ? 1. - gone : mix(1. - only, haze(c, item.z), gone); vAir = gone * pale(c);
   if (gone > 0. && vKind != ${ROPE} && dot(aNormal.xyz, uEye.xyz - vec3(item.xy, c.z)) < 0.) gl_Position = vec4(0., 0., 2., 1.); // or the far walls would show through the near ones
 }`;
 const BODY_F = HEAD + `
-flat in int vKind; in vec4 vColor; in vec4 vNormal; in vec3 vPlace; in float vThin; in float vNear; in float vAir; uniform vec3 uAir; out vec4 color;
+flat in float vGlass; flat in int vKind; in vec4 vColor; in vec4 vNormal; in vec3 vPlace; in float vThin; in float vNear; in float vAir; uniform vec3 uAir; out vec4 color;
 float dice(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
-  float night = uSee.w; if (vNear <= .01) discard;
+  float night = uSee.w; if (vNear <= .01 || vGlass > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard; // glass: only some of its points, evenly spread, so that what is behind it is drawn as if it were not there
   if (vKind == ${SHADE}) { float a = vNormal.z * vNormal.z * .30 * (1. - night) * vNear; color = vec4(vColor.rgb * a, a); return; }
   if (vKind == ${GLOW}) { color = vec4(vColor.rgb * vNormal.z * vNormal.z * .13 * night * vNear, 0.); return; }
   vec3 n = normalize(vNormal.xyz), base = vColor.rgb; float lit = vColor.a, sun = max(dot(n, vec3(-.52, .30, .80)), 0.), warm = vNormal.w;
@@ -475,7 +479,7 @@ void main() {
   }
   vec3 dusk = dark + mix(base, vec3(.62), .16) * lamp * lit * (1.12 - .42 * warm * smoothstep(70., 230., vPlace.z)) * (.55 + .25 * abs(n.x + n.y) - .25 * n.z); vec3 c = mix(day, dusk, night);
   c = mix(c, mix(vec3(1.), vec3(c.r), .3), smoothstep(20., 60., uSee.x) * .35 * (1. - night) * step(base.r - base.b, .25)); // from afar gray bridges are paler, to stand out from the water
-  c = mix(c, uAir, vAir); float a = vKind == ${ROPE} ? vThin * .8 : 1.; a *= vNear; color = vec4(c * a, a);
+  c = mix(c, uAir, vAir); float a = vKind == ${ROPE} ? vThin * .8 : 1.; a *= vNear * (1. - .4 * vGlass); color = vec4(c * a, a);
 }`;
 const LAMP_V = HEAD + NEAR + `
 layout(location=0) in vec3 aAt; layout(location=1) in vec2 aSize; layout(location=2) in vec4 aColor; layout(location=3) in vec4 aHow; uniform int uWet; flat out vec4 vLight;

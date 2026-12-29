@@ -3,7 +3,7 @@
 // the trains, their lamps.
 import { brink } from './landmarks.js';
 import { line, vehicle } from '../lib/look.js';
-import { where, speed, over } from '../lib/engine.js';
+import { where, speed, over, starts } from '../lib/engine.js';
 import { gapAt } from '../lib/bundles.js';
 import { nearest, hav } from '../lib/geo.js';
 import { rollingStock, MATERIAL } from './models.js';
@@ -289,9 +289,9 @@ export function trainsLayer({ map, bundle, height, still }) {
             v.off += step; if (Math.abs(v.off) < .5 && Math.abs(v.pace) < 2 && (v.off < 0 || v.far || v.off <= .5 * (g - g0))) { v.off = v.pace = 0; v.far = false; }
           }
         }
-        if (run.key === r?.key && dt) rate += clamp(real * 4, 0, 1) * (clamp((g + v.off - v.s) / Math.max(real, .004), -900, 900) - rate) || 0; // how fast it runs over the screen, in metres a second of real time
+        if (run.key === r?.key && t0 !== null) rate += clamp(real * 4, 0, 1) * (clamp((g + v.off - v.s) / Math.max(real, .004), -900, 900) - rate) || 0; // how fast it runs over the screen, in metres a second of real time
         v.g = g; v.s = g + v.off;
-        const last = over(run), grow = still ? 1 : clamp(Math.min(t - run.D[0] + 60, last + 40 - t) / 4, 0, 1), big = run.key === picked?.key || run.key === ridden?.key ? 1 : 0;
+        const last = over(run), grow = still ? 1 : clamp(Math.min(t - starts(run), last + 40 - t) / 4, 0, 1), big = run.key === picked?.key || run.key === ridden?.key ? 1 : 0;
         if (grow !== v.grow) { v.grow = grow; moves = true; }
         if (big !== v.big) { v.big = still ? big : big ? Math.min(1, v.big + real * 5) : Math.max(0, v.big - real * 5); moves = true; }
         if (v.seen && Math.abs(v.s - v.shown) > .12 * cam.px) moves = true;

@@ -13,7 +13,7 @@ export function doing(run, t) {
   if (run.cancelled) return { what: 'This train is', name: 'Canceled', at: null, k: 0 };
   if (t >= over(run)) return { ...on ? { what: 'Gone on to', name: on } : { what: 'Arrived', name: named(run, n - 1) }, at: null, k: n - 1 };
   if (!k) return { what: 'Leaves', name: named(run, 0), at: run.D[0], k };
-  return t >= comes(run, k) ? { what: 'Standing at', name: named(run, k), at: run.D[k], k, stands: true } : { what: 'Next stop', name: named(run, k), at: run.A[k], k };
+  const come = comes(run, k); return t >= come ? { what: 'Standing at', name: named(run, k), at: run.D[k], k, stands: true } : { what: 'Next stop', name: named(run, k), at: come, k };
 }
 const soon = (at, t) => { const { big, small } = until(at, t); return html`${big}${small && html`<small>${small}</small>`}`; };
 export const bignum = (d, t) => d.at === null || d.stands ? '' : html`<div class="num">${soon(d.at, t)}</div>`;
