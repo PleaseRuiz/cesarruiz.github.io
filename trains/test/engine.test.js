@@ -41,6 +41,9 @@ test('no railroad train is drawn folded: a hop beside a stop is straightened out
   const side = measure([[0, 0], [0, 500], [9, 501], [9, 900]].map(p => place(...p))), both = measure([[0, 0], [0, 500], [1, 508], [-6, 505], [-6, 900]].map(p => place(...p))), curve = measure([[0, 0], [0, 500], [15, 515], [400, 515]].map(p => place(...p)));
   for (const t of [side, both]) { const s = straighten(t); assert.ok(Math.max(...turns(t)) > 60 && Math.max(...turns(s)) < 5 && s.len === t.len, turns(s).join()); s.line.forEach((p, i) => assert.ok(hav(p, t.line[i]) < 12)); }
   assert.deepEqual(straighten(curve).line, curve.line);
+  // At a terminal the file may lead from the station's door to the rails at a right angle. A waiting train stands on the rails, whichever way the file is read.
+  const door = measure([[0, 0], [0, 80], [400, 80], [800, 90]].map(p => place(...p))), back = measure([...door.line].reverse()), s = straighten(door, 100), r = straighten(back, 100);
+  for (const t of [s, r]) assert.ok(Math.max(...turns(t)) < 5 && Math.abs(t.len - door.len) < .01); assert.ok(hav(s.line[0], place(-80, 80)) < 1 && hav(r.line[3], place(-80, 80)) < 1); assert.deepEqual(straighten(door).line, door.line, 'street corners stay');
   for (const sys of ['caltrain', 'smart', 'bart', 'amtrak'].map(load)) sys.tracks.forEach((t, k) => { // no two sharp turns within the length of a car, except where a train turns back (San Francisco Airport)
     const sharp = turns(t).map((a, i) => [a, t.cum[i + 1]]).filter(([a, d]) => a > 60 && a < 150 && d > 60 && t.len - d > 60); sharp.forEach(([, d], i) => assert.ok(!i || d - sharp[i - 1][1] > 26, `${sys.key} track ${k} at ${Math.round(d)} m`)); });
 });

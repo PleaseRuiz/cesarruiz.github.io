@@ -17,12 +17,17 @@ export function measure(line) {
  * The railroads' shapes hop some metres sideways, or back and forth, where a stop is marked beside the line. A train is longer than such a hop and would be
  * drawn folded. So such a piece, or up to three of them in a row, is turned into the direction of the line around it. Distances along the track stay as they were.
  */
-export function straighten(track) {
+export function straighten(track, stub = 0) {
   const { cum } = track, line = [...track.line], step = (a, b) => [(b[0] - a[0]) * Math.cos(a[1] * RAD), b[1] - a[1]], turn = ([a, b], [c, d]) => Math.abs(Math.atan2(a * d - b * c, a * c + b * d)) / RAD;
   for (let i = 1; i < line.length - 2; i++) for (let j = i + 1; j < Math.min(i + 4, line.length - 1); j++) {
     const long = cum[j] - cum[i], z = line[i - 1], a = line[i], b = line[j], c = line[j + 1], into = step(z, a); if (long > 30) break;
     if (!(long > 0) || turn(into, step(line[j - 1], b)) < 35 || turn(into, step(b, c)) > 35) continue;
     const [e, n] = step(z, c), h = Math.hypot(e, n) || 1, x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2; for (let k = i; k <= j; k++) { const d = (cum[k] - cum[i] - long / 2) / M / h; line[k] = [x + e * d / Math.cos(y * RAD), y + n * d]; }
+    break;
+  }
+  const last = line.length - 1; for (const [end, by] of [[0, 1], [last, -1]]) for (let j = end + by; j > 0 && j < last && Math.abs(cum[j] - cum[end]) <= stub; j += by) {
+    const a = line[j], out = step(line[j + by], a), h = Math.hypot(...out); const off = turn(out, step(a, line[end])); if (Math.abs(cum[j + by] - cum[j]) < 100 || off < 45 || off > 150) continue;
+    for (let k = end; k !== j; k += by) { const d = Math.abs(cum[j] - cum[k]) / M / h; line[k] = [a[0] + out[0] * d / Math.cos(a[1] * RAD), a[1] + out[1] * d]; }
     break;
   }
   return { ...track, line };

@@ -16,7 +16,7 @@ export function doing(run, t) {
   const come = comes(run, k); return t >= come ? { what: 'Standing at', name: named(run, k), at: run.D[k], k, stands: true } : { what: 'Next stop', name: named(run, k), at: come, k };
 }
 const soon = (at, t) => { const { big, small } = until(at, t); return html`${big}${small && html`<small>${small}</small>`}`; };
-export const bignum = (d, t) => d.at === null || d.stands ? '' : html`<div class="num">${soon(d.at, t)}</div>`;
+export const bignum = (d, t) => d.at === null || d.stands ? '' : html`<div class="num${/M$/.test(until(d.at, t).small || '') ? ' clock' : ''}">${soon(d.at, t)}</div>`; // more than an hour away: a time of day, which needs more room
 
 export const called = run => `${title(run)}, ${subtitle(run)}`;
 export const inWords = (run, t, replay) => { const d = doing(run, t), { lead, rest } = truth(run, t, replay); return `${called(run)}. ${d.what} ${d.name}${d.at === null || d.stands ? '' : ' ' + spoken(d.at, t)}. ${lead} ${rest}`; };

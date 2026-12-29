@@ -4,7 +4,7 @@ import { measure, straighten } from './geo.js';
 
 /** A railroad ready for use: one file from data/, joined to its entry in SYSTEMS (look.js). */
 export function system(look, json) {
-  return { ...json, key: look.key, look, tracks: json.shapes.map(s => straighten(measure(s))), live: null, days: new Map() };
+  return { ...json, key: look.key, look, tracks: json.shapes.map(s => straighten(measure(s), { amtrak: 300, bart: 100, caltrain: 100, smart: 100 }[look.key])), live: null, days: new Map() };
 }
 
 const serves = (s, ymd, dow) => !s.cut.includes(ymd) && (s.add.includes(ymd) || (s.days[dow] === '1' && s.start <= ymd && ymd <= s.end));
