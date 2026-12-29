@@ -151,7 +151,7 @@ function clearing(index, clear) {
 // --- the scene -------------------------------------------------------------------------------------------------------------
 // What the opening view has to hold: the Bay from San Rafael and Antioch to San Jose and the ocean. The lines to Sonoma, Sacramento and Gilroy run off its edges.
 const REACH = [[-122.6, 38.1], [-121.8, 38.03], [-121.8, 37.25], [-122.56, 37.76], [-122.5, 37.45]];
-const TALL = [[-122.6, 38.02], [-121.94, 37.92], [-121.66, 37.25], [-122.62, 37.765]]; // on a phone, narrower, with room for the names of San Francisco and Walnut Creek
+const TALL = [[-122.6, 38.02], [-121.94, 37.92], [-121.76, 37.225], [-122.62, 37.765]]; // on a phone, narrower, with room for the names of San Francisco and Walnut Creek
 const FLAT = [[-122.75, 38.46], [-121.76, 38.02], [-121.75, 37.2], [-122.56, 37.76], [-122.5, 37.45]]; // on a phone held sideways
 
 /** dark: 0 day to 1 night, as it is now; missed(): some picture of the land did not arrive. */
@@ -241,7 +241,7 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
     height: p => map.terrain ? map.terrain.getElevationForLngLatZoom(maplibregl.LngLat.convert(p), map.transform.tileZoom) || 0 : 0,
     home({ duration = 1800, padding = map.getPadding() } = {}) {
       const { clientWidth: w, clientHeight: h } = map.getContainer(), small = narrow || w - (padding.left || 0) - (padding.right || 0) < 560, flat = small && w > 1.3 * h;
-      const views = (flat ? [8, 16, 0, 24, -8, -16, -24, -32] : [-24, -20, -28, -16, -32, -36]).map(bearing => fit(map, flat ? FLAT : small ? TALL : REACH, { bearing, pitch: small ? 46 : 50 }, padding));
+      const views = (flat ? [8, 16, 0, 24, -8, -16, -24, -32] : [-24, -20, -28, -16, -32, -36]).map(bearing => fit(map, flat ? FLAT : small ? TALL : REACH, { bearing, pitch: small ? 46 : 50, low: small && !flat ? 1 : .5 }, padding)); // the height a tall phone has to spare goes to the north, where SMART runs, not to the hills south of San Jose
       const view = { ...views.reduce((a, b) => b.zoom > a.zoom + .03 ? b : a), padding }; // turned so that the Bay runs up a tall picture and across a flat one, whichever way shows it largest
       if (duration && !still) map.flyTo({ ...view, duration, essential: true }); else map.jumpTo(view);
     },
@@ -264,14 +264,14 @@ export async function makeScene(container, { base = 'scenery/', still = false, n
 }
 
 /** The middle and the zoom at which all the points given just fit between the panels, for a tilted and turned view. */
-function fit(map, points, { pitch, bearing }, pad, most = ZOOM[1]) {
+function fit(map, points, { pitch, bearing, low = .5 }, pad, most = ZOOM[1]) {
   const tr = map.transform.clone(), { width: w, height: h } = tr, box = [(pad.left || 0) + 24, (pad.top || 0) + 30, w - (pad.right || 0) - 24, h - (pad.bottom || 0) - 24];
   tr.setPitch(pitch); tr.setBearing(bearing); tr.setPadding(pad); tr.setElevation(0); let zoom = 8.4; tr.setCenter(new maplibregl.LngLat(-122.1, 37.8)); tr.setZoom(zoom);
   for (let n = 0; n < 16; n++) {
     const q = points.map(p => tr.locationToScreenPoint(new maplibregl.LngLat(...p))), x = q.map(p => p.x), y = q.map(p => p.y), l = Math.min(...x), r = Math.max(...x), t = Math.min(...y), b = Math.max(...y);
     zoom = clamp(zoom + .6 * Math.log2(Math.min(Math.max(40, box[2] - box[0]) / (r - l), Math.max(40, box[3] - box[1]) / (b - t))), ZOOM[0], most);
     const c = tr.locationToScreenPoint(tr.center);
-    tr.setCenter(tr.screenPointToLocation(new maplibregl.Point(c.x + .7 * ((l + r) / 2 - (box[0] + box[2]) / 2), c.y + .7 * ((t + b) / 2 - (box[1] + box[3]) / 2)))); tr.setZoom(zoom);
+    tr.setCenter(tr.screenPointToLocation(new maplibregl.Point(c.x + .7 * ((l + r) / 2 - (box[0] + box[2]) / 2), c.y + .7 * (b - box[3] + (1 - low) * (box[3] - box[1] - b + t))))); tr.setZoom(zoom);
   }
   return { center: tr.center, zoom, pitch, bearing };
 }

@@ -45,6 +45,17 @@ test('no railroad train is drawn folded: a hop beside a stop is straightened out
     const sharp = turns(t).map((a, i) => [a, t.cum[i + 1]]).filter(([a, d]) => a > 60 && a < 150 && d > 60 && t.len - d > 60); sharp.forEach(([, d], i) => assert.ok(!i || d - sharp[i - 1][1] > 26, `${sys.key} track ${k} at ${Math.round(d)} m`)); });
 });
 
+test('where the timetable gives one time for a stop, a train comes in and stands before it leaves, and the times shown stay the timetable\'s', () => {
+  let stops = 0;
+  for (const key of ['caltrain', 'bart', 'muni', 'vta']) { const sys = load(key), t = noon(sys);
+    for (const r of E.out(E.runsOn(sys, t), t)) { const { A, D, prof, base, pat: { d } } = r; assert.ok(!r.live);
+      for (let k = 1; k < D.length - 1; k++) { const come = E.comes(r, k), on = D[k - 1]; if (A[k] <= on) continue;
+        assert.equal(A[k], base + prof[2 * k]); assert.ok(come <= A[k] && come - on >= .79 * (A[k] - on), `${key}: on its way for most of the time`); if (A[k] === D[k]) stops++;
+        assert.ok(A[k] < D[k] || come < D[k]); assert.equal(E.where(r, come + .1), d[k]); assert.equal(E.where(r, D[k] - .1), d[k]); assert.ok(d[k] - d[k - 1] < 50 || E.where(r, come - 5) < d[k]); } } }
+  assert.ok(stops > 1000, `${stops} such stops`);
+  const sys = load('caltrain'), r = E.runsOn(sys, noon(sys))[40]; E.plan(r, { late: 60 }); assert.equal(E.comes(r, 3), r.A[3]); E.plan(r, null); // a live report says when it comes: nothing is made up then
+});
+
 test('the sun sets over the Bay when it should', () => {
   assert.ok(Math.abs(sun(s('2026-12-25T00:55:00Z')).height + .8) < .6);  // sunset 4:55 PM on Christmas Eve
   assert.ok(Math.abs(sun(s('2027-06-21T20:12:00Z')).height - 75.6) < .6); // midsummer noon

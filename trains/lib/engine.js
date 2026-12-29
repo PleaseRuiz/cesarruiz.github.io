@@ -101,12 +101,18 @@ export function lateAt(run, t) {
   return told ?? (!i || (t >= A[i] && (i < n - 1 || pat.on)) ? D[i] - base - prof[2 * i + 1] : A[i] - base - prof[2 * i]);
 }
 
+/** Seconds a train stands where the timetable gives one time only, the one it leaves at. */
+const STAY = { caltrain: 40, bart: 20, vta: 18, muni: 12 };
+/** When it comes to a stand at stop i. The times people read stay those of the timetable; on the map it is in a little before it leaves, for at most a fifth of the way there. */
+export function comes({ A, D, live, sys }, i) {
+  const stay = live || !i || i === A.length - 1 ? 0 : STAY[sys.key] || 0; return D[i] - A[i] >= stay ? A[i] : Math.max(D[i] - stay, D[i - 1] + .8 * (A[i] - D[i - 1]));
+}
 /** Metres along the track at time t, easing out of and into stations. */
 export function where(run, t) {
-  const d = run.pat.d, n = d.length, { A, D, way: w } = run, i = next(run, t), up = START[run.sys.key] || 25;
-  if (!i) return d[0]; if (i === n || t >= A[i]) return d[Math.min(i, n - 1)];
-  if (w?.k !== i) return leg(t, D[i - 1], d[i - 1], A[i], d[i], up, up);
-  return t < w.t1 ? leg(t, D[i - 1], d[i - 1], w.t1, w.d1, up, 0) : t < w.t2 ? leg(t, w.t1, w.d1, w.t2, w.d2, 0, 0) : leg(t, w.t2, w.d2, A[i], d[i], 0, up);
+  const d = run.pat.d, n = d.length, { D, way: w } = run, i = next(run, t), up = START[run.sys.key] || 25;
+  if (!i) return d[0]; if (i === n) return d[n - 1]; const a = comes(run, i); if (t >= a) return d[i];
+  if (w?.k !== i) return leg(t, D[i - 1], d[i - 1], a, d[i], up, up);
+  return t < w.t1 ? leg(t, D[i - 1], d[i - 1], w.t1, w.d1, up, 0) : t < w.t2 ? leg(t, w.t1, w.d1, w.t2, w.d2, 0, 0) : leg(t, w.t2, w.d2, a, d[i], 0, up);
 }
 /** Seconds to get up to speed and to brake: most trains here are electric and quick, Amtrak's are coaches behind a diesel. */
 const START = { amtrak: 75 };
