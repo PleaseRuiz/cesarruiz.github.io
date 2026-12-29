@@ -18,9 +18,22 @@ Museum, an Amtrak trip that ends early, the map's tilt after a ride, a paused ri
 from before iOS 16.4 can run the page (without streets; two search patterns used to stop it there). The site was built with GitHub's own page builder (the `github-pages` gem,
 `bundle exec jekyll build`, LANG=C.UTF-8): every file comes out unchanged.
 
-**Next step:** let the page run for an hour or two with the real live servers and read the log (`work/live.cjs`, its first lines say how). The first 6 minutes, on
-28 December from 6:29 PM, were clean: 51 of 53 BART trains and 5 of 6 Amtrak trains live, no error, no failed request, steady memory. Apart from that nothing is half done. The page is ready for the owner to look at on a real phone. Another run needs a wish of the owner's or one of the points below; more
-checks of the same page find less and less.
+**The owner's direction (29 December 2026):** the view from behind the train is the one to build on. Its fidelity is to rise step by step, with our own work. The owner picks
+this up again on Sunday, 3 January 2027, once it is clear how much of the weekly limit is left.
+
+**Next step:** ask the owner whether the page should open in that view or stay on the map from above. Until that is answered, leave the opening as it is. Then raise the ride
+view, one thing per commit, each with a picture before and after. Suggested order, what fills most of the picture first:
+1. What looks wrong in the four pictures the owner liked: Caltrain's line beside BART near Millbrae has small saw teeth (the cause is not known), and at Sacramento a tower
+   across the river is drawn as glass although it hides nothing.
+2. The ground under the ride: ballast and rails for the ridden line and its neighbours. Now the ground is one flat colour, and yard tracks are thin grey lines.
+3. Buildings: windows lit by night, roofs, more than one colour of wall. Now they are plain boxes.
+4. Stations: canopies and name boards. Now they are grey slabs.
+5. Trees and street lamps. 6. Trains shaped like each railroad's own, without logos. 7. Water and bridges.
+
+Each of these costs speed on a phone, so measure the time per picture before and after.
+
+Also open: an hour or two with the real live servers (`work/live.cjs`, its first lines say how). The first 6 minutes, on 28 December from 6:29 PM, were clean: 51 of 53 BART trains
+and 5 of 6 Amtrak trains live, no error, no failed request, steady memory.
 
 **Check it:** `node --test trains/test/*.test.js` (one file opens the page in a real Chrome) and `python3 -I trains/test/refresh.py`. GitHub runs both on every push to
 the pull request. `work/wk.cjs` drives WebKitGTK, the engine of Safari (`apt-get install webkit2gtk-driver`), and `work/srv.cjs` serves the page with recorded
