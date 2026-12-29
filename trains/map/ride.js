@@ -17,9 +17,12 @@ export function rider({ map, spot, height, still = false, dragged = () => {}, do
   let run = null, cam = null, flight = null, told = null, last = 0, seen = null, far = 1, ended = false;
   const box = map.getCanvasContainer(), hands = ['dragPan', 'dragRotate', 'scrollZoom', 'touchZoomRotate', 'touchPitch', 'doubleClickZoom', 'boxZoom', 'keyboard'], were = new Map(), fingers = new Map();
 
+  /** How low the picture is: 0 from 560 pixels up, 1 at 280. There a train has to be smaller and to stand higher, or the bar at the bottom hides its last cars. */
+  const low = () => clamp(Math.log2(560 / map.transform.height), 0, 1);
+
   /** The view this train asks for, given its speed on the screen (metres a second, times the speed of the clock). */
   function aim(s, v) {
-    const { cars, long: each, style } = vehicle(run), sea = style === 'ferry', zoom = 16.85 + (sea ? .6 : .5 * clamp(Math.log2(170 / (cars * each)), 0, 2.9)) - .35 * Math.min(1, v / 30) - .95 * Math.log2(1 + Math.max(0, v - 35) / 35) - Math.log2(far), ahead = clamp(240 + v * 2, 240, 4000);
+    const { cars, long: each, style } = vehicle(run), sea = style === 'ferry', zoom = 16.85 + (sea ? .6 : .5 * clamp(Math.log2(170 / (cars * each)), 0, 2.9)) - .35 * Math.min(1, v / 30) - .95 * Math.log2(1 + Math.max(0, v - 35) / 35) - .5 * low() - Math.log2(far), ahead = clamp(240 + v * 2, 240, 4000);
     const a = at(run.track, s.d - ahead / 6).p, b = at(run.track, s.d + ahead).p, long = hav(a, b);
     const heading = still ? 0 : long < 70 ? cam?.heading ?? 0 : Math.atan2((b[0] - a[0]) * Math.cos(a[1] * RAD), b[1] - a[1]) / RAD; // at the end of the line, keep looking the way it came
     return { zoom: clamp(zoom, 9.5, map.getMaxZoom()), heading, tilt: still ? 40 : clamp(74 - (15.5 - zoom) * 4, 46, sea ? 76 : 74), ground: height(s.p), room: { ferry: .2, tram: .35, pcc: .35, dmu: .35, cable: .7 }[style] || 1 }; // flat enough for the horizon. On the water nothing stands in the way, and along a street little
@@ -35,9 +38,9 @@ export function rider({ map, spot, height, still = false, dragged = () => {}, do
     return Math.acos(Math.min(.94, need)) / RAD;
   }
 
-  /** What MapLibre is told: the middle of the view lies a little ahead, so the train sits in the lower half with its road before it. */
+  /** What MapLibre is told: the middle of the view lies a little ahead, so the train sits in the lower half with its road before it. In a low picture it sits a little above the middle. */
   function view(s, c) {
-    const lead = .09 * map.transform.height * scale(s.p, c.zoom) / Math.cos(c.tilt * RAD), p = s.p;
+    const lead = (.09 - .17 * low()) * map.transform.height * scale(s.p, c.zoom) / Math.cos(c.tilt * RAD), p = s.p;
     return { center: [p[0] + lead * Math.sin(c.heading * RAD) / (M * Math.cos(p[1] * RAD)), p[1] + lead * Math.cos(c.heading * RAD) / M], zoom: c.zoom, bearing: c.heading, pitch: c.tilt, elevation: c.ground };
   }
 
