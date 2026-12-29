@@ -53,7 +53,7 @@ the button made) and in the two `og:` lines of `index.html`.
 
 ## Keeping it current
 
-Every Monday before dawn, GitHub fetches the railroads' new timetables, tries each one, and saves the good ones to `main`
+Every Monday before dawn, and once right after this page is merged, GitHub fetches the railroads' new timetables, tries each one, and saves the good ones to `main`
 (`.github/workflows/trains-timetables.yml`). One that looks wrong is left out, and GitHub sends a notice. One that has lost a line or many trains
 is held back for a week, in case it was a mistake. One published ahead of its first day waits until then.
 
