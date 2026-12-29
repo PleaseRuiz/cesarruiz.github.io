@@ -60,7 +60,7 @@ let row = quiet;
 function furnish() { row = legend($('lines'), touch.matches || !roomy.matches ? 44 : 36); plate(); }
 function plate() {
   const t = clock.now(), n = runs.length, day = serviceDay(t).ymd === today() ? '' : date(t), when = clock.live ? 'now' : `at ${say12(t)}${day && ', ' + day}`, short = !roomy.matches && !body.classList.contains('open');
-  say($('out'), !counts.size ? 'Loading the timetables' : dawn ? short ? `First train ${say12(dawn)}` : `Nothing runs ${clock.live ? 'right now' : 'then'}. First train at ${say12(dawn)}` : short ? `${n} out ${when.replace(/,.*/, '')}` : clock.live ? `${n} trains, trams and ferries out now` : `${n} out ${when}`);
+  say($('out'), !counts.size ? 'Loading the timetables' : dawn ? short ? `First train ${say12(dawn)}` : `Nothing runs ${clock.live ? 'right now' : 'then'}. First train at ${say12(dawn)}` : short ? `${n} out ${when.replace(/,.*/, '')}` : clock.live ? `${n} trains, cable cars and ferries out now` : `${n} out ${when}`);
   for (const { key } of SYSTEMS) row(key, !off.has(key), counts.has(key) ? counts.get(key) : '', !counts.has(key) ? lost.has(key) ? 'not loaded' : 'loading' : clock.live && feeds.status(key).state === 'live' ? 'live' : !clock.live && told.has(key) ? 'reported' : 'timetable');
   const list = notices.list(); for (const b of document.querySelectorAll('.notice')) { b.hidden = !list.length; say(b, list.length === 1 ? '1 notice' : `${list.length} notices`); }
   say($('dock-time'), say12(t)); say($('dock-live'), clock.live ? 'Live' : pace(t, day) || (t < clock.real() ? 'Earlier today' : 'Later today'));
@@ -131,7 +131,7 @@ const middle = () => { const { map } = scene; return map && map.getZoom() > 10.5
 /** The part of the window no panel covers: [left, top, right, bottom]. */
 const free = () => { const p = pads(); const drawn = across() <= 1040 && cards.length; /* the plate has drawn in its list */ return roomy.matches ? [drawn ? 16 : p.left, drawn ? 140 : p.top, across() - (cards.length ? 404 : 16), down() - p.bottom] : [0, p.top, across() - (cards.length && beside.matches ? Math.min(400, across() * .52) + 8 : 0), Math.max(p.top + 120, down() - Math.max(cards.length ? 8 : p.bottom, card.height))]; };
 /** How far the middle of the free part lies from the middle the map aims at. */
-const aside = () => { const [l, t, r, b] = free(), p = scene.map.getPadding(); return [(l + r) / 2 - (p.left + across() - p.right) / 2, (t + b) / 2 - (p.top + down() - p.bottom) / 2]; };
+const aside = (p = scene.map.getPadding()) => { const [l, t, r, b] = free(); return [(l + r) / 2 - (p.left + across() - p.right) / 2, (t + b) / 2 - (p.top + down() - p.bottom) / 2]; };
 function flyTo(p, zoom) { const { map } = scene; if (map && p) map.flyTo({ center: p, zoom: Math.max(zoom, Math.min(map.getZoom(), 16)), pitch: Math.max(map.getPitch(), 50), offset: aside(), duration: still ? 0 : 2200, essential: true }); }
 /** Flies to a sight that is no station, to the side it looks well from. */
 function sight({ name, at, zoom, turn }) { const { map } = scene; if (!map) return word(bare); fold(); if (cards.length) shut(); map.flyTo({ center: at, zoom, bearing: turn, pitch: 62, offset: aside(), duration: still ? 0 : 2600, essential: true }); tell(`${name}, on the map.`); }
@@ -140,7 +140,7 @@ function visit(c) { if (c.kind === 'train' && !trains.spot(c.run)) trains.frame(
 /** Slides the map over if a panel hides what the card is about. */
 function reveal() {
   const { map } = scene, p = subject(front()); if (!map || !p || ride.run) return; const q = map.project(p), [l, t, r, b] = free();
-  if (q.x < l + 30 || q.x > r - 30 || q.y < t + 30 || q.y > b - 40) map.easeTo({ center: p, offset: aside(), duration: still ? 0 : 600 });
+  if (q.x < l + 30 || q.x > r - 30 || q.y < t + 30 || q.y > b - 40) map.easeTo({ center: p, offset: aside(landing?.padding), duration: still ? 0 : 600, ...landing });
 }
 function seeTrip(j) {
   const points = j.legs.flatMap(l => l.kind === 'walk' ? [l.from.p, l.to.p] : Array.from({ length: 13 }, (_, n) => along(l.run.track, l.run.pat.d[l.from] + n / 12 * (l.run.pat.d[l.to] - l.run.pat.d[l.from])).p));
@@ -168,7 +168,12 @@ function board(run) {
 /** Off the train: the panels come back, with the card of the train that was ridden. */
 function alight() {
   const { run } = ride, keys = $('bar').contains(document.activeElement); ride.stop(); if (hurry && clock.speed === 10) clock.play(hurry); hurry = 0; body.classList.remove('riding'); $('bar').hidden = true; $('word').hidden = true; const { map } = scene; if (!map) return;
-  map.easeTo({ padding: pads(), pitch: Math.min(map.getPitch(), 60), duration: still ? 0 : 600 }); if (run) open({ kind: 'train', run }); if (keys) card.name.focus({ preventScroll: true }); strayed();
+  landing = { padding: pads(), pitch: Math.min(map.getPitch(), 60) }; map.easeTo({ ...landing, duration: still ? 0 : 600 }); if (run) open({ kind: 'train', run }); if (keys) card.name.focus({ preventScroll: true }); strayed();
+}
+let landing = null; // after a ride: the padding and the tilt the map goes back to. A card that opens or a finger on the map cuts that short, so it is taken up again when that is over.
+function landed() {
+  const { map } = scene; if (!landing || !map || map.isMoving()) return; const p = map.getPadding(), { padding, pitch } = landing, there = Object.keys(padding).every(k => Math.abs((p[k] || 0) - padding[k]) < 1) && map.getPitch() < 60.5;
+  if (there || ride.run) landing = null; else map.easeTo({ padding, pitch, duration: still ? 0 : 600 });
 }
 /** While taking off, the middle of the picture slides from the part beside the panels to the middle of the window. */
 function widen() { const x = Math.min(1, (performance.now() - boarded) / (still ? 1 : 1500)), f = 1 - x * x * (3 - 2 * x); if (before) { scene.map.setPadding(Object.fromEntries(Object.entries({ left: 0, right: 0, top: 0, bottom: 0, ...before }).map(([k, v]) => [k, v * f]))); if (x === 1) before = null; } }
@@ -319,7 +324,7 @@ async function stage() {
     if (ride.run) ride.closer(by); else map.easeTo({ zoom: map.getZoom() + Math.log2(by), around: map.unproject([e.clientX, e.clientY]), duration: 0 });
   }, { passive: false });
   const over = e => { if (touch.matches || ride.run || e.originalEvent.buttons) { $('tip').hidden = true; return; } const run = trains.hit(e.point, 10), s = !run && scene.hit(e.point), text = run ? called(run) : s ? s.sys.stations[s.i][0] : ''; $('tip').hidden = !text; map.getCanvas().style.cursor = text ? 'pointer' : ''; if (text) { say($('tip'), text); $('tip').style.transform = `translate(${Math.min(e.point.x + 14, innerWidth - $('tip').offsetWidth - 8)}px, ${e.point.y + 16}px)`; } };
-  map.on('mousemove', over); map.on('mouseout', () => { $('tip').hidden = true; }); map.on('moveend', strayed); map.on('dragstart', () => body.classList.add('used')); map.on('zoomstart', e => { if (e.originalEvent) body.classList.add('used'); });
+  map.on('mousemove', over); map.on('mouseout', () => { $('tip').hidden = true; }); map.on('moveend', () => { strayed(); if (landing) setTimeout(landed); }); map.on('dragstart', () => body.classList.add('used')); map.on('zoomstart', e => { if (e.originalEvent) body.classList.add('used'); });
   const appear = () => $('map').classList.add('ready'); map.once('load', appear); setTimeout(appear, 1500);
 }
 

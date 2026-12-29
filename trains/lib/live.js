@@ -203,13 +203,16 @@ export function amtraker(sys, json, now, was = new Map()) {
     let time = when(t.lastValTS); if (time > now + 180) time -= Math.ceil((time - now - 180) / 3600) * 3600;
     if (!run || !(time > now - 900)) continue;
     newest = Math.max(newest, time);
-    const stops = [], n = run.D.length, pd = run.pat.d, [off, d] = nearest(run.track, [t.lon, t.lat]), mps = (t.velocity || 0) * .447, id = run.key; let i = 0, way, there;
+    const stops = [], done = t.trainState === 'Completed', n = run.D.length, pd = run.pat.d, [off, d] = nearest(run.track, [t.lon, t.lat]), mps = (t.velocity || 0) * .447, id = run.key; let i = 0, way, there, end;
     run.pat.stops.forEach((st, k) => {
       const s = calls.get(st); if (!s) return;
       const arr = when(s.arr || s.dep), dep = when(s.dep || s.arr); if (!(arr || dep)) return;
       stops.push({ k, arr: k ? arr : undefined, dep }); if (s.status === 'Departed') i = k + 1;
     });
-    if (t.trainState === 'Completed') { i = n; for (const s of stops) { if (s.arr) s.arr = Math.min(s.arr, time); s.dep = Math.min(s.dep, time); } }
+    if (done && stops.length) { // the stops after the last one it was heard of, if any, it never reached: they are over too
+      i = n; for (const s of stops) { if (s.arr) s.arr = Math.min(s.arr, time); s.dep = Math.min(s.dep, time); }
+      const { k, dep } = stops[stops.length - 1]; end = k; for (let j = k + 1; j < n; j++) stops.push({ k: j, arr: dep, dep });
+    }
     const at = k => stops.find(s => s.k === k), old = was.get(id), same = old && Math.abs(old.d - d) < 350 && mps < 3; // same: it stood there before
     const since = same || old?.time === time ? old.since : time; was.set(id, { time, since, d }); const from = since < time - 100 ? Math.min(now, time + 300) + 250 : time; // from: until when it stands, if it does
     if (off < 800) {
@@ -234,7 +237,7 @@ export function amtraker(sys, json, now, was = new Map()) {
     });
     const away = Math.max((stops[0].dep || stops[0].arr) - now, now - (stops[stops.length - 1].arr || stops[stops.length - 1].dep), 0), no = run.trip[0];
     if (near.has(no) && near.get(no) <= away) continue; // the same train yesterday and today: the one on the map now
-    near.set(no, away); trips.set(no, { stops, date: run.ymd, time, way, there });
+    near.set(no, away); trips.set(no, { stops, date: run.ymd, time, way, there, done, end });
   }
   // Amtraker renews its answer every three minutes and has it out within one more: the best time to ask again.
   const last = made.sort((a, b) => a - b)[made.length >> 1] + 60, ask = last + 180 * Math.ceil((now + 120 - last) / 180);

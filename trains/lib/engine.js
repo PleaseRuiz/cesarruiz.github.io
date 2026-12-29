@@ -72,13 +72,13 @@ export function plan(run, report) {
   run.live = false; run.late = 0; run.cancelled = false; run.report = run.way = null;
   if (!report || (report.date && report.date !== run.ymd)) return run;
   if (report.cancelled) { run.cancelled = true; run.report = report; return run; }
-  const late = Array(n), gone = Array(n), most = report.date ? 28800 : 7200; // hours late is believed only of a report that names its day
-  if (report.late > -7200 && report.late < most) late.fill(report.late);
+  const late = Array(n), gone = Array(n), most = report.date ? 28800 : 7200, least = report.done ? -172800 : -7200; // hours late is believed only of a report that names its day, hours early only of a train that has ended its trip
+  if (report.late > least && report.late < most) late.fill(report.late);
   for (const s of report.stops || []) {
     const i = s.k ?? pat.ids.indexOf(s.id); if (!(i >= 0 && i < n)) continue;
     const l = s.arr ? s.arr - A[i] : s.dep ? s.dep - D[i] : s.late;
-    if (l > -7200 && l < most) late[i] = l;
-    if (s.arr && s.dep && s.dep - D[i] > -7200 && s.dep - D[i] < most) gone[i] = s.dep - D[i]; // it may leave later than it came
+    if (l > least && l < most) late[i] = l;
+    if (s.arr && s.dep && s.dep - D[i] > least && s.dep - D[i] < most) gone[i] = s.dep - D[i]; // it may leave later than it came
   }
   let l = late.find(x => x !== undefined); if (l === undefined) return run;
   run.late = l; run.live = true; run.report = report;

@@ -32,26 +32,29 @@ export function tracks(bundle, systems) {
 }
 
 // --- stations --------------------------------------------------------------------------------------------------------------
-/** Where a station's marker lies: on its lines, turned across them, and wide enough for all of them. low and high: places of the outermost lines, in gaps. */
+/**
+ * Where a station's marker lies: as near as can be to where all of its trains stop, on their lines, turned across them, and wide enough for all of them.
+ * low and high: places of the outermost lines, in gaps.
+ */
 function lay(bundle, sys) {
-  const own = new Map(bundle.lines.filter(l => l.sys === sys).map(l => [l.id, l])), calls = sys.stations.map(() => new Map());
-  const often = new Map(); for (const t of sys.trips) { const pat = sys.patterns[t[2]]; often.set(pat, (often.get(pat) || 0) + (line(sys, pat.route).kind === 'shuttle' ? 1e-3 : 1)); }
-  const pats = [...often.keys()].sort((a, b) => often.get(b) - often.get(a) || sys.tracks[b.shape].len - sys.tracks[a.shape].len); // the mark lies where most trains stop
-  for (const pat of pats) {
-    const id = line(sys, pat.route).id, l = own.get(id), track = sys.tracks[pat.shape]; if (!l) continue;
+  const own = new Map(bundle.lines.filter(l => l.sys === sys).map(l => [l.id, l])), calls = sys.stations.map(() => []), often = new Map();
+  for (const t of sys.trips) { const pat = sys.patterns[t[2]]; often.set(pat, (often.get(pat) || 0) + 1); }
+  for (const [pat, trips] of often) {
+    const { id } = line(sys, pat.route), l = own.get(id), track = sys.tracks[pat.shape]; if (!l) continue;
     pat.stops.forEach((i, k) => {
-      const had = calls[i].get(id), s = at(track, pat.d[k]), [off, d] = nearest(l.track, s.p), on = off < 40 ? at(l.track, d) : s;
-      if (had) { // and midway where its two directions stop well apart
-        const mid = had.on && on !== s && s.e * had.e + s.n * had.n < -.7 && hav(on.p, had.p) > 60 && at(l.track, (d + had.d) / 2).p; if (mid && hav(mid, had.p) < 150 && hav(mid, on.p) < 150) { had.p = mid; had.on = false; } return;
-      }
-      calls[i].set(id, { d, on: on !== s, p: on.p, e: s.e, n: s.n, side: bundle.side({ sys, pat, track }, pat.d[k]), light: LIGHT[l.kind] || 0 });
+      const s = at(track, pat.d[k]), had = calls[i].find(c => c.l === l && hav(c.at, s.p) < 5 && c.e * s.e + c.n * s.n > .7); if (had) { had.trips += trips; return; }
+      const [off, d] = nearest(l.track, s.p), on = off < 40;
+      calls[i].push({ l, trips, at: s.p, p: on ? at(l.track, d).p : s.p, d: on ? d : NaN, e: s.e, n: s.n, side: bundle.side({ sys, pat, track }, pat.d[k]), light: LIGHT[l.kind] || 0 });
     });
   }
-  return sys.stations.map((st, i) => {
-    const all = [...calls[i].values()]; if (!all.length) return null;
-    const a = all[0]; let low = a.side, high = a.side;
-    for (const b of all) { const turn = a.e * b.e + a.n * b.n; if (Math.abs(turn) < .7 || hav(a.p, b.p) > 60) continue; const s = turn < 0 ? -b.side : b.side; low = Math.min(low, s); high = Math.max(high, s); }
-    return { p: a.p, turn: Math.atan2(a.e, a.n) * 180 / Math.PI, low, high, light: Math.min(...all.map(b => b.light)), lines: all.length };
+  return calls.map(all => {
+    if (!all.length) return null; const mid = []; // and midway, where a line's two directions stop well apart
+    for (const a of all) for (const b of all) if (a.l === b.l && a.d < b.d && a.e * b.e + a.n * b.n < -.7 && hav(a.p, b.p) > 60) { const { p } = at(a.l.track, (a.d + b.d) / 2); if (hav(p, a.p) < 150 && hav(p, b.p) < 150) mid.push({ ...a, p }); }
+    const spots = [...mid, ...all], way = c => all.reduce((t, b) => t + b.trips * Math.min(250, hav(c.p, b.p)) ** 2, 0), a = spots.reduce((x, y) => way(y) < way(x) * .999 ? y : x), lines = [...new Set(all.map(c => c.l))]; let low = a.side, high = a.side;
+    for (const l of lines) { // each at its stop nearest to the mark
+      const b = spots.filter(c => c.l === l).reduce((x, y) => hav(a.p, y.p) < hav(a.p, x.p) ? y : x), turn = a.e * b.e + a.n * b.n; if (Math.abs(turn) < .7 || hav(a.p, b.p) > 60) continue; const s = turn < 0 ? -b.side : b.side; low = Math.min(low, s); high = Math.max(high, s);
+    }
+    return { p: a.p, turn: Math.atan2(a.e, a.n) * 180 / Math.PI, low, high, light: Math.min(...all.map(b => b.light)), lines: lines.length };
   });
 }
 const laid = new WeakMap(); // system -> its markers, for the lines they were made for: when another railroad arrives, all may move over

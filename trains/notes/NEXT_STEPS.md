@@ -13,9 +13,11 @@ a Ride button in the phone's dock; the phone's opening picture shows the whole n
 memory. A film of the page (40 seconds) went to the owner in the chat; it was recorded picture by picture. The sixteenth check found trains that hopped off their painted
 line at San Jose, Benicia and the airport junction, platforms on top of neighbouring lines, two station marks in the wrong place, and words broken on narrow
 phones: all fixed, with tests. Its last stage (a helper that tries the findings again) was stopped to stay inside the usage limit; the findings were tried again by hand.
+A seventeenth check of those fixes (28 December, evening) found five smaller faults, all fixed and tried again in the page: marks at the Ferry Building and the Cable Car
+Museum, an Amtrak trip that ends early, the map's tilt after a ride, a paused ride that never stopped drawing, and one leftover word.
 
-**Next step:** nothing is half done. The page is ready for the owner to look at on a real phone. If there is another run before that: one fresh independent check over the
-commits after 883c74d (Amtrak between reports, painted lines, platforms, marks), then only what the owner asks for. Everything else waits for the points below.
+**Next step:** nothing is half done. The page is ready for the owner to look at on a real phone. Another run needs a wish of the owner's or one of the points below; more
+checks of the same page find less and less.
 
 **Check it:** `node --test trains/test/*.test.js` (one file opens the page in a real Chrome) and `python3 -I trains/test/refresh.py`. GitHub runs both on every push to
 the pull request. `work/wk.cjs` drives WebKitGTK, the engine of Safari (`apt-get install webkit2gtk-driver`), and `work/srv.cjs` serves the page with recorded

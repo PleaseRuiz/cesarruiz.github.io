@@ -9,11 +9,11 @@ import { cleared } from '../map/scene.js';
 import { at, hav } from '../lib/geo.js';
 import { all } from './frozen.js';
 
-test('a railroad station is marked where most of its trains stop', () => {
-  const list = all().filter(s => ['bart', 'caltrain', 'smart', 'amtrak'].includes(s.key)), bundle = bundles(list), wrong = [];
+test('a station is marked where its trains stop: midway between two platforms, and never away from most of them', () => {
+  const list = all(), bundle = bundles(list), wrong = [];
   for (const { sys, i, name, p } of stations(bundle, list)) {
-    let near = 0, n = 0; for (const t of sys.trips) { const pat = sys.patterns[t[2]]; if (sys.key === 'bart' && /Grey/.test(sys.routes[pat.route].join())) continue; const k = pat.stops.indexOf(i); if (k < 0) continue; n++; if (hav(at(sys.tracks[pat.shape], pat.d[k]).p, p) < 100) near++; }
-    if (n && near < n * .6) wrong.push(`${sys.key} ${name}: ${near} of ${n}`);
+    let near = 0, n = 0; for (const t of sys.trips) { const pat = sys.patterns[t[2]], k = pat.stops.indexOf(i); if (k < 0) continue; n++; if (hav(at(sys.tracks[pat.shape], pat.d[k]).p, p) < 130) near++; }
+    if (n && near < n * .6 && name !== 'Balboa Park') wrong.push(`${sys.key} ${name}: ${near} of ${n}`); // where Muni's three lines end around a whole block
   }
   assert.deepEqual(wrong, []);
 });

@@ -2,7 +2,7 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { runsOn, out, apply, where } from '../lib/engine.js';
+import { runsOn, out, apply, where, over } from '../lib/engine.js';
 import { frozen } from './frozen.js';
 import { line } from '../lib/look.js';
 import { at as along, shift, nearest, RAD } from '../lib/geo.js';
@@ -106,6 +106,9 @@ test('Amtraker: a train that stands or crawls never shoots to its next stop, res
   for (const d of [pat.d[next], pat.d[next] - 4000]) { // at a platform and out on the line: seen there twice, it does not move before the page has asked again
     const was = new Map(); tell(say('548', d, 0, seen), t, was); tell(say('548', d, 0, seen + 180), t + 180, was); const r = byNo('548'); for (let s = t + 180; s < t + 480; s += 5) assert.ok(Math.abs(where(r, s) - d) < 1, `${Math.round(s - t - 180)} s after the second answer`);
   }
+  // Ended on the way, with nothing said of the stops after that, however far ahead they are: over, and the card names the stop where it ended.
+  { const k = Math.max(2, next - 1), cut = trains['548'][0].stations.filter(s => sys.stations.some(x => x[3] === s.code)), last = sys.stations[pat.stops[k]][3], upto = cut.findIndex(s => s.code === last), list = cut.map((s, i) => i <= upto ? { ...s, status: 'Departed' } : { ...s, arr: null, dep: null });
+    tell(say('548', pat.d[k], 0, seen + 60, { trainState: 'Completed', stations: list }), t + 240, new Map()); const r = byNo('548'); assert.ok(upto > 0 && r, 'the case is as it should be'); assert.ok(over(r) < t + 200 && !out(runsOn(sys, t + 240), t + 240).includes(r)); assert.equal(r.report.end, k); }
   // Oakland: it ends some hundred metres before the timetable's point. Reported as finished it stays away, however often that is said.
   const was = new Map(), end = track.len - 500, all = trains['548'][0].stations.map(s => ({ ...s, status: 'Departed' })); for (const k of [0, 180, 360]) { tell(say('548', end, 0, seen + 1500 + k, { trainState: 'Completed', stations: all }), t + 1500 + k, was); const r = byNo('548'); assert.ok(!out(runsOn(sys, t), t + 1560 + k).includes(r), 'arrived once'); }
 });

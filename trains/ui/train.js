@@ -11,7 +11,7 @@ const named = (run, k) => run.sys.stations[run.pat.stops[k]][0];
 export function doing(run, t) {
   const n = run.D.length, k = next(run, t), { on } = run.pat;
   if (run.cancelled) return { what: 'This train is', name: 'Canceled', at: null, k: 0 };
-  if (t >= over(run)) return { ...on ? { what: 'Gone on to', name: on } : { what: 'Arrived', name: named(run, n - 1) }, at: null, k: n - 1 };
+  if (t >= over(run)) return { ...on ? { what: 'Gone on to', name: on } : { what: 'Arrived', name: named(run, run.report?.end ?? n - 1) }, at: null, k: n - 1 };
   if (!k) return { what: 'Leaves', name: named(run, 0), at: run.D[0], k };
   const come = comes(run, k); return t >= come ? { what: 'Standing at', name: named(run, k), at: run.D[k], k, stands: true } : { what: 'Next stop', name: named(run, k), at: come, k };
 }

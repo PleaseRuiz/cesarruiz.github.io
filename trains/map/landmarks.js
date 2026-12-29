@@ -394,7 +394,7 @@ export function landmarksLayer({ map, height, air, guest = () => null }) {
       if (zoom < s.from || Math.max(tall, s.reach) / px * d[15] / w < 2 || (s.beyond && (!haze || w < .7 * end))) return;
       for (let j = 0; j < 20; j += 4) if (planes[j] * e + planes[j + 1] * n + planes[j + 2] * z + planes[j + 3] < -reach * Math.hypot(planes[j], planes[j + 1], planes[j + 2])) return;
       if (s.ground && s.reach < 100) { // a tower between the eye and that train turns to glass
-        const f = ride ? clamp(((e - here[0]) * ride[0] + (n - here[1]) * ride[1]) / (ride[0] ** 2 + ride[1] ** 2), 0, .98) : 0, hides = ride && Math.hypot(e - here[0] - f * ride[0], n - here[1] - f * ride[1]) < s.reach + 15 && here[2] * (1 - f) < s.base + tall, to = hides ? .84 : 0;
+        const f = ride ? clamp(((e - here[0]) * ride[0] + (n - here[1]) * ride[1]) / (ride[0] ** 2 + ride[1] ** 2), 0, .98) : 0, hides = ride && Math.hypot(e - here[0] - f * ride[0], n - here[1] - f * ride[1]) < s.reach + 15 && here[2] * (1 - f) < s.base + tall, to = hides ? Math.fround(.84) : 0; // as the list of numbers keeps it, or it would never be reached
         if (glass[i] !== to) { glass[i] = to > glass[i] ? Math.min(to, glass[i] + step) : Math.max(to, glass[i] - step); map.triggerRepaint(); }
       }
       any = true; items.set([e, n, s.base + (s.beyond ? 4096 : 0), (s.ground ? -1 : 1) / stretch / s.k], i * 4);
