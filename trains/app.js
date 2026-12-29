@@ -18,6 +18,7 @@ import { html, fill, say, mark, tell } from './ui/dom.js';
 import { finder, stations } from './ui/find.js';
 import { legend } from './ui/plate.js';
 import { dayStrip } from './ui/day.js';
+import { awake } from './ui/awake.js';
 import { cardFrame } from './ui/card.js';
 import { trainCard, called, inWords, along as moveAlong } from './ui/train.js';
 import { stationCard, stationWords } from './ui/station.js';
@@ -161,15 +162,16 @@ function strayed() { const m = scene.map; if (!homely || ride.run) return; const
 
 // --- riding along --------------------------------------------------------------------------------------------------------------
 let boarded = 0, before = null, hurry = 0; // hurry: the pace before, if it was too fast for riding along
+const lamp = awake(() => ride?.run && (clock.live || clock.speed)); // the screen stays on during a ride
 const barOf = (run, t) => rideBar(run, t, !clock.live && [say12(t), pace(t)]);
 function board(run) {
   if (!scene.map || !run) return; if (off.has(run.sys.key)) toggle(run.sys.key); if (!runs.includes(run)) return; wanted = ''; if (clock.speed > 10) { hurry = clock.speed; clock.play(10); }
-  before = scene.map.getPadding(); boarded = performance.now(); body.classList.add('riding', 'used'); $('bar').hidden = false; fill($('bar'), barOf(run, clock.now())); ride.start(run); scene.mark({}); $('tip').hidden = true; $('home').hidden = true;
+  before = scene.map.getPadding(); boarded = performance.now(); body.classList.add('riding', 'used'); $('bar').hidden = false; fill($('bar'), barOf(run, clock.now())); ride.start(run); lamp(); scene.mark({}); $('tip').hidden = true; $('home').hidden = true;
   $('bar').querySelector('button').focus({ preventScroll: true }); say($('said'), `Riding along. ${inWords(run, clock.now(), !clock.live)} Press Escape to stop.`); word(touch.matches ? 'Pinch to come closer or go farther. Drag to get off.' : 'Scroll, or press + and −, to come closer or go farther.', 5);
 }
 /** Off the train: the panels come back, with the card of the train that was ridden. */
 function alight() {
-  const { run } = ride, keys = $('bar').contains(document.activeElement); ride.stop(); if (hurry && clock.speed === 10) clock.play(hurry); hurry = 0; body.classList.remove('riding'); $('bar').hidden = true; $('word').hidden = true; const { map } = scene; if (!map) return;
+  const { run } = ride, keys = $('bar').contains(document.activeElement); ride.stop(); lamp(); if (hurry && clock.speed === 10) clock.play(hurry); hurry = 0; body.classList.remove('riding'); $('bar').hidden = true; $('word').hidden = true; const { map } = scene; if (!map) return;
   landing = { padding: pads(), pitch: Math.min(map.getPitch(), 60) }; map.easeTo({ ...landing, duration: still ? 0 : 600 }); if (run) open({ kind: 'train', run }); if (keys) card.name.focus({ preventScroll: true }); strayed();
 }
 let landing = null; // after a ride: the padding and the tilt the map goes back to. A card that opens or a finger on the map cuts that short, so it is taken up again when that is over.
@@ -283,7 +285,7 @@ const strip = dayStrip({ root: $('day'), clock, heard, moved() { due = 0; tick()
 let ticked = 0, looked = 0;
 /** The furniture's turn: once a second, more often while the day runs fast. */
 new ResizeObserver(() => root.style.setProperty('--bar', $('bar').offsetHeight + 'px')).observe($('bar')); // the credits stand on it, however many rows its words take
-function tick() { const t = clock.now(); strip.tick(t); light(t); plate(); if (ride.run) fill($('bar'), barOf(ride.run, t), true); else draw({ gently: true }); if (front()?.kind === 'trip' && !ride.run && performance.now() - looked > (clock.live ? 30000 : 900)) { looked = performance.now(); trip.look(); } }
+function tick() { const t = clock.now(); strip.tick(t); light(t); plate(); if (ride.run) { fill($('bar'), barOf(ride.run, t), true); lamp(); } else draw({ gently: true }); if (front()?.kind === 'trip' && !ride.run && performance.now() - looked > (clock.live ? 30000 : 900)) { looked = performance.now(); trip.look(); } }
 let part = { of: null, keys: null };
 /** The trains of a planned trip, by their keys. */
 function keysOf(j) { if (j !== part.of) part = { of: j, keys: j && new Set(j.legs.filter(l => l.kind === 'ride').map(l => l.run.key)) }; return part.keys; }

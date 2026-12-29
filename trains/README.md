@@ -69,6 +69,8 @@ GitHub also switches such weekly jobs off after 60 days without any activity in 
 Without a refresh the map still runs: past the end of a timetable it repeats the last ordinary week, before its start it borrows the first,
 and it says so. If the clock of a phone or computer is minutes off, the map notices from BART's board and goes by the right time.
 
+During a ride the screen of a phone stays on, for up to half an hour after the last touch, where the browser allows it.
+
 ## What is where
 
 | | |
