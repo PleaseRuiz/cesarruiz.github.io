@@ -6,12 +6,16 @@ Working notes for whoever picks this up. Delete this `notes` folder before the b
 3D trains and landmarks, riding along, trip planner, any day forward and back, links to share, offline copy, weekly timetable refresh, a relay for 511.org.
 Reviewed part by part by separate helpers whose findings a second helper tried to disprove (`review.js`); what was confirmed is fixed.
 
-**Newest work (28 December 2026):** Amtrak trains move on between two reports at the speed they last had and stay put while they stand at a platform; rides show
-sleepers, platforms and Caltrain's overhead line; hops in the railroads' own track files are straightened, so no train is drawn folded at a stop; a Ride button in the
-phone's dock; closer cameras; a 27-minute visit with recorded reports ran without an error and with steady memory.
+**Newest work (28 December 2026):** Amtrak trains move on between two reports at the speed they last had, wait where they stand until a report says otherwise, and
+arrive once; rides show sleepers, platforms and Caltrain's overhead line; hops in the railroads' own track files are straightened, so no train is drawn folded at a
+stop; where the timetable gives one time for a stop, the train comes in a little earlier and stands; a tower between the camera and the ridden train turns to glass;
+a Ride button in the phone's dock; the phone's opening picture shows the whole network; a 27-minute visit with recorded reports ran without an error and with steady
+memory. A film of the page (40 seconds) went to the owner in the chat; it was recorded picture by picture. The sixteenth check found trains that hopped off their painted
+line at San Jose, Benicia and the airport junction, platforms on top of neighbouring lines, two station marks in the wrong place, and words broken on narrow
+phones: all fixed, with tests. Its last stage (a helper that tries the findings again) was stopped to stay inside the usage limit; the findings were tried again by hand.
 
-**Next step:** read the findings of the last independent check (if they are not in the commits yet, run one again over the commits after a017ecf), then finish the pull
-request text. After that the page is ready for the owner to look at on a real phone; everything else waits for the points below.
+**Next step:** nothing is half done. The page is ready for the owner to look at on a real phone. If there is another run before that: one fresh independent check over the
+commits after 883c74d (Amtrak between reports, painted lines, platforms, marks), then only what the owner asks for. Everything else waits for the points below.
 
 **Check it:** `node --test trains/test/*.test.js` (one file opens the page in a real Chrome) and `python3 -I trains/test/refresh.py`. GitHub runs both on every push to
 the pull request. `work/wk.cjs` drives WebKitGTK, the engine of Safari (`apt-get install webkit2gtk-driver`), and `work/srv.cjs` serves the page with recorded
@@ -27,6 +31,9 @@ feeds; the recordings themselves were in a scratch folder and may be gone.
 
 **Known and left alone**
 - Faint darker stains along some shores by day come from the relief picture (`tools/build_relief.py`), only visible very close.
+- Gold Runner trains at Sacramento stand where their own track file ends, about 200 metres from the station's mark. Coast Starlight trains at San Jose stand 157 metres
+  from the mark, which lies where the 14 Capitol Corridor trains stop.
+- Amtrak trains are still moved back, at worst by some kilometres, when a report says that they are later than expected.
 - One uncaught error inside MapLibre when the mouse leaves the map while the graphics card is away.
 - Never tried: a real iPhone or Android phone, real frame rates and battery, a screen reader, the published address, the relay with a real key.
 
