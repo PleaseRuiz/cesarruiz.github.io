@@ -2,6 +2,8 @@
 import { bytes as fetched, json } from '../lib/get.js';
 
 const LIMIT = 90e6; // bytes of bundles kept in memory
+/** Unpacks a tile, or gives null where the browser cannot (iPhones before iOS 16.4): such a map goes without streets and buildings. */
+export const unzip = data => typeof DecompressionStream === 'undefined' ? null : new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 
 /** Call once before making the map. base: address of the scenery folder, ending in '/'. Gives back the contents of its index.json. */
 export async function packs(maplibregl, base) {
@@ -25,7 +27,7 @@ export async function packs(maplibregl, base) {
   }
   maplibregl.addProtocol('bay', async ({ url }) => {
     const [set, z, x, y] = url.slice(6).split('/'), s = index[set]; let data = await tile(set, +z, +x, +y);
-    if (s?.type === 'vector') { if (data && s.gzip) data = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); return { data: data || new ArrayBuffer(0) }; }
+    if (s?.type === 'vector') { if (data && s.gzip) data = await unzip(data); return { data: data || new ArrayBuffer(0) }; }
     if (!data) throw Object.assign(Error('no tile'), { status: 404 }); // MapLibre then goes on showing the coarser picture beneath, and says nothing
     return { data };
   });

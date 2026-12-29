@@ -7,7 +7,7 @@ const entity = (all, x) => { if (x[0] !== '#') return NAMED[x.toLowerCase()] ?? 
 /** Entities, tags and web boilerplate out; one line of text left. Unescaped twice, because these feeds sometimes escape twice. */
 export function clean(s) {
   for (let i = 0; i < 2; i++) s = String(s ?? '').replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, entity).replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ').replace(/<\/?[a-z!][^>]*(>|$)/gi, ' ');
-  const kept = s.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+(?=[A-Z0-9])/).filter(x => !/bart\.gov|sign up|download the .*app|follow us/i.test(x));
+  const kept = s.replace(/\s+/g, ' ').trim().replace(/([.!?]) (?=[A-Z0-9])/g, '$1\n').split('\n').filter(x => !/bart\.gov|sign up|download the .*app|follow us/i.test(x));
   return kept.join(' ').replace(/\s+([.,;:])/g, '$1').trim();
 }
 
@@ -29,7 +29,7 @@ const capital = s => s && s[0].toUpperCase() + s.slice(1);
 
 /** A headline from the first words of a notice, and the full text only if it says more. */
 function headline(text, otherwise) {
-  const short = text.split(/(?<=[a-z0-9)])[.!?](?=\s|$)/)[0], first = short.length <= 90 ? short : short.split(/,? (?:due to|because|for riders|while|as crews) /)[0], title = capital((first.length <= 90 ? first : otherwise).replace(/[.!\s]+$/, ''));
+  const stop = /[a-z0-9)][.!?](?=\s|$)/.exec(text), short = stop ? text.slice(0, stop.index + 1) : text, first = short.length <= 90 ? short : short.split(/,? (?:due to|because|for riders|while|as crews) /)[0], title = capital((first.length <= 90 ? first : otherwise).replace(/[.!\s]+$/, ''));
   return { title, text: title.length + 2 >= text.length ? '' : text };
 }
 

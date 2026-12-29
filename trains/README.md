@@ -70,6 +70,7 @@ Without a refresh the map still runs: past the end of a timetable it repeats the
 and it says so. If the clock of a phone or computer is minutes off, the map notices from BART's board and goes by the right time.
 
 During a ride the screen of a phone stays on, for up to half an hour after the last touch, where the browser allows it.
+iPhones from before iOS 16.4 cannot unpack the map's street tiles, so they show it without streets and buildings.
 
 ## What is where
 

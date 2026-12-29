@@ -1,5 +1,5 @@
 // The map itself: a relief model of the Bay with the railroads laid on it, by day and by night.
-import { packs } from './packs.js';
+import { packs, unzip } from './packs.js';
 import { json } from '../lib/get.js';
 import { tracks, stations, markers, marker, names, places, route, collection, rgb, mix, byZoom, beside, MARK } from './network.js';
 import { GAP } from '../lib/bundles.js';
@@ -141,8 +141,7 @@ export function cleared(bytes, spots) {
 function clearing(index, clear) {
   const X = lon => (lon + 180) / 360, Y = lat => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2;
   maplibregl.addProtocol('city', async ({ url }) => {
-    const [z, x, y] = url.slice(7).split('/').map(Number), n = 2 ** z; let data = await index.tile('detail', z, x, y); if (!data) return { data: new ArrayBuffer(0) };
-    if (index.detail.gzip) data = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const [z, x, y] = url.slice(7).split('/').map(Number), n = 2 ** z; let data = await index.tile('detail', z, x, y); if (data && index.detail.gzip) data = await unzip(data); if (!data) return { data: new ArrayBuffer(0) };
     const spots = clear.map(([lon, lat, m]) => [(X(lon) * n - x) * 4096, (Y(lat) * n - y) * 4096, m * 4096 * n / (40075016.7 * Math.cos(lat * Math.PI / 180))]).filter(([a, b, r]) => a > -r - 400 && a < 4496 + r && b > -r - 400 && b < 4496 + r);
     return { data: spots.length ? cleared(new Uint8Array(data), spots) : data };
   });

@@ -25,6 +25,11 @@ test('the page announces every module it will need, so that they load at once', 
   assert.deepEqual([...text('index.html').matchAll(/rel="modulepreload" href="([^"]+)"/g)].map(m => m[1]).sort(), [...need].sort());
 });
 
+test('nothing in the page is written in a way that stops an iPhone from before iOS 16.4', () => { // one such pattern anywhere, and none of the scripts there would run
+  for (const [, p] of text('index.html').matchAll(/rel="modulepreload" href="([^"]+)"/g)) assert.doesNotMatch(text(p), /\(\?<[=!]/, p);
+  assert.doesNotMatch(text('app.js'), /\(\?<[=!]/); assert.doesNotMatch(text('sw.js'), /\(\?<[=!]/);
+});
+
 test('the scripts no other test loads are at least written correctly', () => {
   for (const p of ['app.js', 'sw.js', 'settings.js', 'relay/worker.js']) { const { status, stderr } = spawnSync(process.execPath, ['--input-type=module', '--check', '-'], { input: text(p), encoding: 'utf8' }); assert.equal(status, 0, `${p}: ${stderr}`); }
 });

@@ -14,7 +14,9 @@ memory. A film of the page (40 seconds) went to the owner in the chat; it was re
 line at San Jose, Benicia and the airport junction, platforms on top of neighbouring lines, two station marks in the wrong place, and words broken on narrow
 phones: all fixed, with tests. Its last stage (a helper that tries the findings again) was stopped to stay inside the usage limit; the findings were tried again by hand.
 A seventeenth check of those fixes (28 December, evening) found five smaller faults, all fixed and tried again in the page: marks at the Ferry Building and the Cable Car
-Museum, an Amtrak trip that ends early, the map's tilt after a ride, a paused ride that never stopped drawing, and one leftover word. Added since: the clock says "Live" only while a railroad reports live, and a phone's screen stays on during a ride.
+Museum, an Amtrak trip that ends early, the map's tilt after a ride, a paused ride that never stopped drawing, and one leftover word. Added since: the clock says "Live" only while a railroad reports live, a phone's screen stays on during a ride, and iPhones
+from before iOS 16.4 can run the page (without streets; two search patterns used to stop it there). The site was built with GitHub's own page builder (the `github-pages` gem,
+`bundle exec jekyll build`, LANG=C.UTF-8): every file comes out unchanged.
 
 **Next step:** nothing is half done. The page is ready for the owner to look at on a real phone. Another run needs a wish of the owner's or one of the points below; more
 checks of the same page find less and less.
