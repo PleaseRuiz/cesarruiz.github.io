@@ -1,6 +1,6 @@
 # Bay Area trains
 
-The trains, trams, cable cars and ferries of the San Francisco Bay Area, moving on a 3D map, at cesarruiz.com/trains/ once this is on
+The trains, light rail, cable cars and ferries of the San Francisco Bay Area, moving on a 3D map, at cesarruiz.com/trains/ once this is on
 `main`. Pick one to see its stops, ride along behind it, plan a trip, or run the whole day forward and back. Every station, train and trip has
 its own address, to keep or to send to somebody.
 

@@ -13,8 +13,8 @@ const WHAT = {
   caltrain: 'Trains down the Peninsula from San Francisco to San Jose, a few of them on to Gilroy.',
   smart: 'Trains through Sonoma and Marin counties, from Windsor to Larkspur, a short walk from the ferry.',
   amtrak: 'Capitol Corridor: San Jose and Oakland to Sacramento and Auburn. Gold Runner: Oakland and Sacramento to Bakersfield. Amtrak\'s long-distance trains: the California Zephyr to Chicago, the Coast Starlight between Seattle and Los Angeles.',
-  muni: 'San Francisco\'s own: trams called by letters, J, K, L, M, N and T, old streetcars on the F line, and three cable car lines.',
-  vta: 'Trams in San Jose and Silicon Valley: the Blue, Green and Orange lines.',
+  muni: 'San Francisco\'s own: light rail lines called by letters, J, K, L, M, N and T, old streetcars on the F line, and three cable car lines.',
+  vta: 'Light rail in San Jose and Silicon Valley: the Blue, Green and Orange lines.',
   ferry: 'Golden Gate Ferry sails to Marin County, San Francisco Bay Ferry to Oakland, Alameda, Richmond, Vallejo and South San Francisco.',
 };
 
