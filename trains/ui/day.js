@@ -5,8 +5,8 @@ import { clock as say12, date, serviceDay, dayOf, back } from '../lib/time.js';
 
 const HOURS = [[0, '3 AM'], [3, '6 AM'], [6, '9 AM'], [9, 'Noon'], [12, '3 PM'], [15, '6 PM'], [18, '9 PM'], [21, 'Midnight'], [24, '3 AM']], LONG = SLOTS * STEP;
 
-/** root: the panel; clock: lib/clock.js; moved(): the visitor chose another time or pace. */
-export function dayStrip({ root, clock, moved }) {
+/** root: the panel; clock: lib/clock.js; heard(): whether any railroad reports live; moved(): the visitor chose another time or pace. */
+export function dayStrip({ root, clock, heard, moved }) {
   const $ = s => root.querySelector(s), ribbon = $('.ribbon'), canvas = $('canvas'), time = $('.now .num'), day = $('.date span'), go = $('.go'), live = $('[data-pace=live]'), play = $('[data-pace=play]');
   let systems = [], drawn = '', pace = 1, held = null;
   fill($('.hours'), HOURS.map(([h, s], n) => html`<span class="${n % 2 ? 'odd' : ''}" style="left:${h / .24}%">${s}</span>`));
@@ -47,7 +47,7 @@ export function dayStrip({ root, clock, moved }) {
       draw(t); const { from } = strip(t), x = Math.max(0, Math.min(1, (t - from) / LONG)), now = (clock.real() - from) / LONG, is = clock.live;
       ribbon.style.setProperty('--x', (100 * x).toFixed(3) + '%'); ribbon.style.setProperty('--now', (100 * now).toFixed(3) + '%'); ribbon.classList.toggle('away', !is && now > 0 && now < 1);
       say(time, say12(t)); say(day, date(t)); mark(ribbon, 'aria-valuenow', Math.round((t - from) / 60)); mark(ribbon, 'aria-valuetext', `${say12(t)}, ${date(t)}`);
-      live.classList.toggle('on', is); say(live, is ? 'Live' : 'Now'); mark(live, 'aria-label', is ? 'Live' : 'Back to now'); say(play, clock.speed || held?.speed ? 'Pause' : 'Play'); for (const b of go.querySelectorAll('.num')) mark(b, 'aria-pressed', (clock.speed || pace) === +b.dataset.pace);
+      live.classList.toggle('on', is); say(live, is && heard() ? 'Live' : 'Now'); mark(live, 'aria-label', !is ? 'Back to now' : heard() ? 'Live' : 'Now, by the timetable'); say(play, clock.speed || held?.speed ? 'Pause' : 'Play'); for (const b of go.querySelectorAll('.num')) mark(b, 'aria-pressed', (clock.speed || pace) === +b.dataset.pace);
     },
   };
 }

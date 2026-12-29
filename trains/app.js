@@ -57,13 +57,15 @@ const runBy = key => runsOn(systems.get(key.split('/')[0]), dayOf(key.slice(key.
 
 // --- the plate -----------------------------------------------------------------------------------------------------------------
 let row = quiet;
+/** Whether any railroad reports live just now. Without that the clock shows now, but nothing is "live". */
+const heard = () => loaded().some(({ key }) => feeds.status(key).state === 'live');
 function furnish() { row = legend($('lines'), touch.matches || !roomy.matches ? 44 : 36); plate(); }
 function plate() {
   const t = clock.now(), n = runs.length, day = serviceDay(t).ymd === today() ? '' : date(t), when = clock.live ? 'now' : `at ${say12(t)}${day && ', ' + day}`, short = !roomy.matches && !body.classList.contains('open');
   say($('out'), !counts.size ? 'Loading the timetables' : dawn ? short ? `First train ${say12(dawn)}` : `Nothing runs ${clock.live ? 'right now' : 'then'}. First train at ${say12(dawn)}` : short ? `${n} out ${when.replace(/,.*/, '')}` : clock.live ? `${n} trains, cable cars and ferries out now` : `${n} out ${when}`);
   for (const { key } of SYSTEMS) row(key, !off.has(key), counts.has(key) ? counts.get(key) : '', !counts.has(key) ? lost.has(key) ? 'not loaded' : 'loading' : clock.live && feeds.status(key).state === 'live' ? 'live' : !clock.live && told.has(key) ? 'reported' : 'timetable');
   const list = notices.list(); for (const b of document.querySelectorAll('.notice')) { b.hidden = !list.length; say(b, list.length === 1 ? '1 notice' : `${list.length} notices`); }
-  say($('dock-time'), say12(t)); say($('dock-live'), clock.live ? 'Live' : pace(t, day) || (t < clock.real() ? 'Earlier today' : 'Later today'));
+  say($('dock-time'), say12(t)); say($('dock-live'), clock.live ? heard() ? 'Live' : 'Now' : pace(t, day) || (t < clock.real() ? 'Earlier today' : 'Later today'));
 }
 /** What sets the map's time apart from now: 'Dec 27, 60×'. day: as date() says it, or '' for today. */
 const pace = (t, day = serviceDay(t).ymd === today() ? '' : date(t)) => [day.replace(/^\w+, /, ''), clock.speed ? clock.speed !== 1 && `${clock.speed}×` : 'paused'].filter(Boolean).join(', ').replace(/^p/, 'P');
@@ -275,7 +277,7 @@ async function check(t) {
   const r = await fetch(`./?${Math.random()}`, { method: 'HEAD', cache: 'no-store' }).catch(() => null), s = r && stamped(r.headers); if (!s || t < s[0] - 90 || t > s[1] + 90) return;
   const by = (s[1] - s[0] < 2 ? s[0] : t + 15) - clock.real(); clock.mend(by); due = 0; word(`This device's clock is ${Math.round(Math.abs(by) / 60)} minutes ${by > 0 ? 'slow' : 'fast'}. The map goes by the right time.`, 15);
 }
-const strip = dayStrip({ root: $('day'), clock, moved() { due = 0; tick(); } });
+const strip = dayStrip({ root: $('day'), clock, heard, moved() { due = 0; tick(); } });
 
 // --- the loop --------------------------------------------------------------------------------------------------------------------
 let ticked = 0, looked = 0;

@@ -29,13 +29,17 @@ feeds; the recordings themselves were in a scratch folder and may be gone.
 - Hosts this environment does not reach: `acerail.com` (ACE has its own timetable file with its own terms: read them first), `www.transit.land` and
   `mobilitydatabase.org` (where the two ferry companies' own live feeds are described), `api.weather.gov` (an idea: the bay's real fog from the cloud heights that
   airports report; free, no key).
-- The private preview (an artifact) still shows version 1. A new one needs the `claude:search` tag, no outside feeds, no geolocation.
+- The private preview (an artifact, slug `276d2521-5ea4-4aed-bfe6-0b1ef9eb447f`) still shows version 1. `node trains/notes/work/preview.mjs OUT` builds version 2 for
+  it and lists the three calls that publish it (read its first lines). Tried in a sandboxed frame with the rules of such a page: no errors, everything by the timetable,
+  because other hosts are blocked there. Whether the server takes `.pack` files is not known. Publish it only at the owner's word.
 
 **Known and left alone**
 - Faint darker stains along some shores by day come from the relief picture (`tools/build_relief.py`), only visible very close.
 - Gold Runner trains at Sacramento stand where their own track file ends, about 200 metres from the station's mark. Coast Starlight trains at San Jose stand 157 metres
   from the mark, which lies where the 14 Capitol Corridor trains stop.
 - Amtrak trains are still moved back, at worst by some kilometres, when a report says that they are later than expected.
+- SMART's own timetable file has weekday trains on 1 January 2027: it names New Year's Eve as a holiday and says nothing of the day after. All other counts for
+  27 December to 4 January agree with the railroads' files, counted separately.
 - One uncaught error inside MapLibre when the mouse leaves the map while the graphics card is away.
 - Never tried: a real iPhone or Android phone, real frame rates and battery, a screen reader, the published address, the relay with a real key.
 
