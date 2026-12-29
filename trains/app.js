@@ -162,7 +162,7 @@ let boarded = 0, before = null, hurry = 0; // hurry: the pace before, if it was 
 const barOf = (run, t) => rideBar(run, t, !clock.live && [say12(t), pace(t)]);
 function board(run) {
   if (!scene.map || !run) return; if (off.has(run.sys.key)) toggle(run.sys.key); if (!runs.includes(run)) return; wanted = ''; if (clock.speed > 10) { hurry = clock.speed; clock.play(10); }
-  before = scene.map.getPadding(); boarded = performance.now(); body.classList.add('riding', 'used'); $('bar').hidden = false; fill($('bar'), barOf(run, clock.now())); root.style.setProperty('--bar', $('bar').offsetHeight + 'px'); ride.start(run); scene.mark({}); $('tip').hidden = true; $('home').hidden = true;
+  before = scene.map.getPadding(); boarded = performance.now(); body.classList.add('riding', 'used'); $('bar').hidden = false; fill($('bar'), barOf(run, clock.now())); ride.start(run); scene.mark({}); $('tip').hidden = true; $('home').hidden = true;
   $('bar').querySelector('button').focus({ preventScroll: true }); say($('said'), `Riding along. ${inWords(run, clock.now(), !clock.live)} Press Escape to stop.`); word(touch.matches ? 'Pinch to come closer or go farther. Drag to get off.' : 'Scroll, or press + and −, to come closer or go farther.', 5);
 }
 /** Off the train: the panels come back, with the card of the train that was ridden. */
@@ -275,7 +275,8 @@ const strip = dayStrip({ root: $('day'), clock, moved() { due = 0; tick(); } });
 // --- the loop --------------------------------------------------------------------------------------------------------------------
 let ticked = 0, looked = 0;
 /** The furniture's turn: once a second, more often while the day runs fast. */
-function tick() { const t = clock.now(); strip.tick(t); light(t); plate(); if (ride.run) { if (fill($('bar'), barOf(ride.run, t), true)) root.style.setProperty('--bar', $('bar').offsetHeight + 'px'); } else draw({ gently: true }); if (front()?.kind === 'trip' && !ride.run && performance.now() - looked > (clock.live ? 30000 : 900)) { looked = performance.now(); trip.look(); } }
+new ResizeObserver(() => root.style.setProperty('--bar', $('bar').offsetHeight + 'px')).observe($('bar')); // the credits stand on it, however many rows its words take
+function tick() { const t = clock.now(); strip.tick(t); light(t); plate(); if (ride.run) fill($('bar'), barOf(ride.run, t), true); else draw({ gently: true }); if (front()?.kind === 'trip' && !ride.run && performance.now() - looked > (clock.live ? 30000 : 900)) { looked = performance.now(); trip.look(); } }
 let part = { of: null, keys: null };
 /** The trains of a planned trip, by their keys. */
 function keysOf(j) { if (j !== part.of) part = { of: j, keys: j && new Set(j.legs.filter(l => l.kind === 'ride').map(l => l.run.key)) }; return part.keys; }

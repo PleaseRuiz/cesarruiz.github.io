@@ -83,12 +83,12 @@ export function trainsLayer({ map, bundle, height, still }) {
   }
   const ground = (r, d) => { const f = clamp(d, 0, r.len) / STEP, i = f | 0, a = level(r, i); return a + (f - i) * (level(r, i + 1) - a); };
 
-  // The two directions of a line are often a few metres apart in the timetable's shapes, but one line is drawn for both. These are the steps from each to it.
+  // The two directions of a line are often some metres apart in the timetable's shapes, but one line is drawn for both. These are the steps from each to it, or to the branch it takes.
   function aside(r, i) {
     const s = r.aside, j = 3 * i; if (s[j + 2]) return j; s[j + 2] = 1;
     const d = Math.min(i * STEP, r.len), k = seek(r, d), f = (d - r.cum[k]) / (r.cum[k + 1] - r.cum[k] || 1), a = r.pts[k], b = r.pts[k + 1], x = r.x[k] + f * (r.x[k + 1] - r.x[k]), y = r.y[k] + f * (r.y[k + 1] - r.y[k]);
-    const [off, to] = nearest(r.drawn, [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]); if (off > 40) return j; // farther off, a branch is drawn for it (lib/bundles.js)
-    const o = lines.get(r.drawn), n = seek(o, to), g = (to - o.cum[n]) / (o.cum[n + 1] - o.cum[n] || 1), near = 1 - smooth(32, 40, off);
+    const here = [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]; let off = Infinity, to = 0, on; for (const t of r.drawn) { const [m, e] = nearest(t, here); if (m < off - 1) { off = m; to = e; on = t; } } if (off > r.most) return j; // farther off, nothing is drawn for it (lib/bundles.js)
+    const o = lines.get(on), n = seek(o, to), g = (to - o.cum[n]) / (o.cum[n + 1] - o.cum[n] || 1), near = 1 - smooth(.8 * r.most, r.most, off);
     s[j] = near * (o.x[n] + g * (o.x[n + 1] - o.x[n]) - x); s[j + 1] = near * (o.y[n] + g * (o.y[n + 1] - o.y[n]) - y); return j;
   }
 
@@ -119,8 +119,8 @@ export function trainsLayer({ map, bundle, height, still }) {
     const l = line(run.sys, run.pat.route), c = parseInt(l.color.slice(1), 16); let by = rails.get(run.track); if (!by) rails.set(run.track, by = {});
     let r = by[l.id];
     if (!r) {
-      r = by[l.id] = lay(run.track); const own = bundle.lines?.find(x => x.sys === run.sys && x.id === l.id)?.track;
-      if (own && own !== run.track) { r.drawn = own; r.aside = new Float32Array(3 * r.z.length); if (!lines.has(own)) lines.set(own, lay(own)); }
+      r = by[l.id] = lay(run.track); const own = bundle.lines?.find(x => x.sys === run.sys && x.id === l.id);
+      if (own && own.track !== run.track) { r.drawn = own.tracks || [own.track]; r.most = CLASS[vehicle(run).style] === 'rail' ? 100 : 40; r.aside = new Float32Array(3 * r.z.length); for (const t of r.drawn) if (!lines.has(t)) lines.set(t, lay(t)); }
       r.tunnels = (TUNNELS[run.sys.key] || []).map(([a, b]) => { const p = nearest(run.track, a), q = nearest(run.track, b); return p[0] + q[0] < 200 && Math.abs(p[1] - q[1]) < 1.5 * hav(a, b) ? [Math.min(p[1], q[1]), Math.max(p[1], q[1])] : null; }).filter(Boolean);
     }
     return dress({ run, rail: r, color: [(c >> 16) / 255, (c >> 8 & 255) / 255, (c & 255) / 255], g: NaN, s: 0, off: 0, pace: 0, far: false, shown: -1e9, seen: false, big: 0, grow: 1, long: 0, wide: 0, tall: 0, first: 0, count: 0 });
@@ -169,16 +169,26 @@ export function trainsLayer({ map, bundle, height, still }) {
     const a = Math.min(n, i + 1), b = Math.max(0, i - 1), e = jx[b] - jx[a], y = jy[b] - jy[a], h = (Math.hypot(e, y) || 1) * (turned ? -1 : 1); cars[o] = e / h; cars[o + 1] = y / h;
   }
 
-  const rows = new WeakMap(); // pattern -> at each stop, how far the lines beside it reach to the left and to the right, in places
-  function beside(v, k) {
+  const rows = new WeakMap(); // pattern -> for each stop, the pieces of painted line around it but for the ferries': both ends in metres at the equator, and the line's place
+  function around(v, k) {
     const { run } = v, { lines = NONE } = bundle; let by = rows.get(run.pat); if (by?.lines !== lines) rows.set(run.pat, by = { lines, at: [] }); if (by.at[k]) return by.at[k];
-    const r = v.rail, d = clamp(run.pat.d[k], 0, r.len), i = seek(r, d), f = (d - r.cum[i]) / (r.cum[i + 1] - r.cum[i] || 1), a = r.pts[i], b = r.pts[i + 1], x = a[0] + f * (b[0] - a[0]), y = a[1] + f * (b[1] - a[1]), my = 111195, mx = my * Math.cos(y * Math.PI / 180);
-    const e = r.right[4 * i], n = r.right[4 * i + 1], mine = bundle.side(run, d), out = [0, 0];
+    const r = v.rail, d = clamp(run.pat.d[k], 0, r.len), i = seek(r, d), f = (d - r.cum[i]) / (r.cum[i + 1] - r.cum[i] || 1), a = r.pts[i], b = r.pts[i + 1], x = a[0] + f * (b[0] - a[0]), y = a[1] + f * (b[1] - a[1]), my = 111195, mx = my * Math.cos(y * Math.PI / 180), out = by.at[k] = [];
+    const flat = p => [p[0] / 360 * C, Math.asinh(Math.tan(p[1] * Math.PI / 180)) / (2 * Math.PI) * C];
     for (const l of lines) if (l.sys.key !== 'ferry') for (const { coords, side } of l.pieces) for (let j = 1; j < coords.length; j++) {
-      const p = coords[j - 1], q = coords[j], px = (p[0] - x) * mx, py = (p[1] - y) * my, ex = (q[0] - p[0]) * mx, ey = (q[1] - p[1]) * my, h2 = ex * ex + ey * ey || 1, g = clamp(-(px * ex + py * ey) / h2, 0, 1); if (Math.hypot(px + g * ex, py + g * ey) > 35) continue;
-      const s = side * Math.sign((ey * e - ex * n) || 1) - mine; out[0] = Math.min(out[0], s); out[1] = Math.max(out[1], s);
+      const p = coords[j - 1], q = coords[j], px = (p[0] - x) * mx, py = (p[1] - y) * my, ex = (q[0] - p[0]) * mx, ey = (q[1] - p[1]) * my, h2 = ex * ex + ey * ey; if (!h2) continue;
+      const g = clamp(-(px * ex + py * ey) / h2, 0, 1); if (Math.hypot(px + g * ex, py + g * ey) < 400) out.push([...flat(p), ...flat(q), side]);
     }
-    return by.at[k] = out;
+    return out;
+  }
+  /** How far the lines beside a stretch of track reach, in metres to its left and to its right. A line counts when a platform `room` metres wide would touch it; the platform goes beyond it then. */
+  function beside(v, k, row, lane, room) {
+    const all = [], out = [0, 0], { ox, oy, stretch } = cam;
+    for (const [x, y, , e, n] of row) for (const [x0, y0, x1, y1, side] of around(v, k)) {
+      const ax = (x0 - ox) / stretch - x, ay = (y0 - oy) / stretch - y, dx = (x1 - x0) / stretch, dy = (y1 - y0) / stretch, on = dy * e - dx * n; if (Math.abs(on) < .5 * Math.hypot(dx, dy)) continue; // it only crosses
+      const f = (ax * n - ay * e) / on, w = (ax + f * dx) * e + (ay + f * dy) * n + side * lane * Math.sign(on); if (f >= 0 && f <= 1 && Math.abs(w) < 40) all.push(w);
+    }
+    for (const w of all.sort((a, b) => Math.abs(a) - Math.abs(b))) { const i = w < 0 ? 0 : 1, a = Math.abs(w); if (a > out[i] + .2 * lane && a < out[i] + lane + room) out[i] = a; }
+    return out;
   }
   /** The track around a railroad train somebody rides: sleepers, the platforms where it calls, and over Caltrain's electric line the posts and the wire. What rushes by shows how fast it goes. */
   function track(v) {
@@ -191,11 +201,10 @@ export function trainsLayer({ map, bundle, height, still }) {
     each(SLEEPER, 260, 520, (d, a) => { const [x, y, z, e, n] = spot(d), h = lane * .46; put(x, y, z + .1, 0, e * h, n * h, Math.max(.4, .6 * px), .15, a); });
     const { d: stops } = v.run.pat, now = v.s, edge = Math.max(.4, .9 * px), deep = Math.max(5, v.wide), tall = .22 * v.tall, room = Math.max(0, v.wide * .62 - lane / 2) + edge;
     for (let k = 0; k < stops.length; k++) if (stops[k] > d0 - 800 && stops[k] < d0 + 1100) {
-      const row = beside(v, k); v.s = stops[k]; const m = middle(v), half = v.long * .53, n = Math.ceil(half / 10), piece = 2 * half / n; v.s = now; let p = null;
-      for (let j = 0; j <= n; j++) {
-        const d = m - half + j * piece, a = much * (1 - smooth(500, 1000, d - d0)), q = a < .02 ? null : spot(d);
-        if (p && q) for (const s of [-1, 1]) for (const [kind, w, tip] of [[2, deep / 2, 1], [3, edge, 1.05]]) { const o = (row[s < 0 ? 0 : 1] + s * .5) * lane + s * (room + w); span(p[0] + p[3] * o, p[1] + p[4] * o, p[2], p[3] * w, p[4] * w, q[0] + q[3] * o, q[1] + q[4] * o, q[2], q[3] * w, q[4] * w, kind, tall * tip, a); }
-        p = q;
+      v.s = stops[k]; const m = middle(v), half = v.long * .53, n = Math.ceil(half / 10), piece = 2 * half / n, row = Array.from({ length: n + 1 }, (_, j) => spot(m - half + j * piece)), far = beside(v, k, row, lane, room + deep); v.s = now;
+      for (let j = 1; j <= n; j++) {
+        const p = row[j - 1], q = row[j], a = much * (1 - smooth(500, 1000, m - half + j * piece - d0));
+        if (a > .02) for (const s of [-1, 1]) for (const [kind, w, tip] of [[2, deep / 2, 1], [3, edge, 1.05]]) { const o = s * (far[s < 0 ? 0 : 1] + lane / 2 + room + w); span(p[0] + p[3] * o, p[1] + p[4] * o, p[2], p[3] * w, p[4] * w, q[0] + q[3] * o, q[1] + q[4] * o, q[2], q[3] * w, q[4] * w, kind, tall * tip, a); }
       }
     }
     if (!wire) return; let last = null; const side = lane * .5 + v.wide * .35, high = v.tall * 1.75, thin = Math.max(.14, .5 * px);

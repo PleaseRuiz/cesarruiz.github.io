@@ -35,13 +35,16 @@ export function tracks(bundle, systems) {
 /** Where a station's marker lies: on its lines, turned across them, and wide enough for all of them. low and high: places of the outermost lines, in gaps. */
 function lay(bundle, sys) {
   const own = new Map(bundle.lines.filter(l => l.sys === sys).map(l => [l.id, l])), calls = sys.stations.map(() => new Map());
-  const pats = [...sys.patterns].sort((a, b) => sys.tracks[b.shape].len - sys.tracks[a.shape].len);
+  const often = new Map(); for (const t of sys.trips) { const pat = sys.patterns[t[2]]; often.set(pat, (often.get(pat) || 0) + (line(sys, pat.route).kind === 'shuttle' ? 1e-3 : 1)); }
+  const pats = [...often.keys()].sort((a, b) => often.get(b) - often.get(a) || sys.tracks[b.shape].len - sys.tracks[a.shape].len); // the mark lies where most trains stop
   for (const pat of pats) {
     const id = line(sys, pat.route).id, l = own.get(id), track = sys.tracks[pat.shape]; if (!l) continue;
     pat.stops.forEach((i, k) => {
-      if (calls[i].has(id)) return;
-      const s = at(track, pat.d[k]), [off, d] = nearest(l.track, s.p), on = off < 40 ? at(l.track, d) : s;
-      calls[i].set(id, { p: on.p, e: s.e, n: s.n, side: bundle.side({ sys, pat, track }, pat.d[k]), light: LIGHT[l.kind] || 0 });
+      const had = calls[i].get(id), s = at(track, pat.d[k]), [off, d] = nearest(l.track, s.p), on = off < 40 ? at(l.track, d) : s;
+      if (had) { // and midway where its two directions stop well apart
+        const mid = had.on && on !== s && s.e * had.e + s.n * had.n < -.7 && hav(on.p, had.p) > 60 && at(l.track, (d + had.d) / 2).p; if (mid && hav(mid, had.p) < 150 && hav(mid, on.p) < 150) { had.p = mid; had.on = false; } return;
+      }
+      calls[i].set(id, { d, on: on !== s, p: on.p, e: s.e, n: s.n, side: bundle.side({ sys, pat, track }, pat.d[k]), light: LIGHT[l.kind] || 0 });
     });
   }
   return sys.stations.map((st, i) => {

@@ -10,7 +10,7 @@ import { where } from '../lib/engine.js';
 export function rideBar(run, t, when) {
   const d = doing(run, t);
   return html`<div class="line" style="${band(line(run.sys, run.pat.route).color)}"><b>${title(run)}</b>${!title(run).startsWith(subtitle(run)) && html`<small>${subtitle(run)}</small>`}</div>
-    <div class="to-come"><small>${d.what}</small><div class="sign">${d.name}</div>${when && html`<small class="at">${when.filter(Boolean).map((s, n) => html`${n > 0 && ', '}<span>${s}</span>`)}</small>`}</div>${bignum(d, t)}<button data-do="alight" data-id="alight">Stop</button>`;
+    <div class="to-come"><small>${d.what}</small><div class="sign">${d.name.replace('/', '/\u200b')}</div>${when && html`<small class="at">${when.filter(Boolean).map((s, n) => html`${n > 0 && ', '}<span>${s}</span>`)}</small>`}</div>${bignum(d, t)}<button data-do="alight" data-id="alight">Stop</button>`;
 }
 
 // Where the ride is worth it: a region (west, south, east, north), the railroad, and the line if it matters; 'day': only a fine sight in daylight.

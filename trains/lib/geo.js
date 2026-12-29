@@ -16,6 +16,7 @@ export function measure(line) {
 /**
  * The railroads' shapes hop some metres sideways, or back and forth, where a stop is marked beside the line. A train is longer than such a hop and would be
  * drawn folded. So such a piece, or up to three of them in a row, is turned into the direction of the line around it. Distances along the track stay as they were.
+ * stub: some shapes begin or end at the station's door instead of on the rails. Up to so many metres of that are laid along the rails too.
  */
 export function straighten(track, stub = 0) {
   const { cum } = track, line = [...track.line], step = (a, b) => [(b[0] - a[0]) * Math.cos(a[1] * RAD), b[1] - a[1]], turn = ([a, b], [c, d]) => Math.abs(Math.atan2(a * d - b * c, a * c + b * d)) / RAD;

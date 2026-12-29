@@ -30,7 +30,7 @@ export function bundles(systems) {
   const rank = SYSTEMS.map(s => s.key), lines = parts.flatMap(p => p.lines).filter(l => !l.main).sort((a, b) => rank.indexOf(a.sys.key) - rank.indexOf(b.sys.key));
   const kept = new WeakMap(); // pattern -> its places
   return {
-    lines: lines.map(({ sys, id, color, name, kind, track, all }) => ({ sys, id, color, name, kind, track, pieces: all.flatMap((l, i) => i ? l.pieces.map(p => ({ ...p, branch: i })) : l.pieces) })),
+    lines: lines.map(({ sys, id, color, name, kind, track, all }) => ({ sys, id, color, name, kind, track, tracks: all.map(l => l.track), pieces: all.flatMap((l, i) => i ? l.pieces.map(p => ({ ...p, branch: i })) : l.pieces) })),
     side(run, d) {
       let p = kept.get(run.pat);
       if (!p) { const l = line(run.sys, run.pat.route).id, own = lines.find(x => x.sys === run.sys && x.id === l); if (own && !own.kept.has(run.track)) own.kept.set(run.track, along(own, run.track)); kept.set(run.pat, p = own ? own.kept.get(run.track) : ALONE); }
@@ -85,9 +85,11 @@ function branches({ track, tracks }, stray) {
     const s = sample(t, 0, t.len, step), away = Float64Array.from(s.d, (_, i) => off(s.x[i], s.y[i])), found = [];
     for (let i = 0; i < s.n; i++) if (away[i] > limit) {
       let a = i, b = i; while (b < s.n - 1 && away[b + 1] > limit) b++;
-      i = b; if (s.d[b] - s.d[a] < 250) continue;
+      i = b; if (s.d[b] - s.d[a] < (stray === 60 ? 100 : 250)) continue;
       while (a && away[a] > step ** 2 / 2 && away[a - 1] <= away[a]) a--; while (b < s.n - 1 && away[b] > step ** 2 / 2 && away[b + 1] <= away[b]) b++; // from where it leaves to where it is back
-      found.push(measure(slice(t, s.d[a], s.d[b])));
+      const cut = slice(t, s.d[a], s.d[b]), touch = d => at(track, nearest(track, at(t, d).p)[1]).p; // on the railroads it begins and ends on the main line itself, a little way before and after
+      if (stray === 60) { if (a) cut.unshift(touch(Math.max(0, s.d[a] - 120))); if (b < s.n - 1) cut.push(touch(Math.min(t.len, s.d[b] + 120))); }
+      found.push(measure(cut));
     }
     for (const f of found) { out.push(f); add(sample(f, 0, f.len, step)); }
   }

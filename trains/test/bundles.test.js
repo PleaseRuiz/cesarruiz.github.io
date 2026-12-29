@@ -166,3 +166,20 @@ test('systems that load later move nothing already drawn', () => {
   for (let d = 0; d < run.track.len; d += 900) assert.equal(bundles(core).side(run, d), map.side(run, d));
   assert.equal(bundles([]).lines.length, 0); for (const s of all) assert.ok(bundles([s]).lines.length > 0); // whatever has loaded so far will do
 });
+
+test('a train of the railroads always runs on paint: its line is drawn near enough to be pulled onto, and a stretch drawn on its own begins and ends on the main line', () => {
+  const far = [], open = [];
+  for (const sys of core) {
+    const seen = new Set();
+    for (const pat of sys.patterns) {
+      const l = get(sys.key, line(sys, pat.route).id), track = sys.tracks[pat.shape], key = l.id + '/' + pat.shape; if (seen.has(key)) continue; seen.add(key);
+      for (let d = 0; d <= track.len; d += 50) { const off = Math.min(...l.tracks.map(t => nearest(t, at(track, d).p)[0])); if (off > 80) { far.push(`${sys.key} ${key} at ${d}: ${Math.round(off)} m`); break; } } // map/trains.js moves it all the way up to 80 m
+    }
+  }
+  assert.deepEqual(far, []);
+  for (const [key, id] of [['bart', 'Yellow'], ['amtrak', 'Capitol Corridor']]) { // past the airport without calling there; and the two ways around Benicia
+    const l = get(key, id); assert.ok(l.tracks.length > 1, `${id} has a stretch of its own`);
+    for (const t of l.tracks.slice(1)) for (const p of [t.line[0], t.line.at(-1)]) if (nearest(l.track, p)[0] > 1) open.push(`${id}: ${Math.round(nearest(l.track, p)[0])} m`);
+  }
+  assert.deepEqual(open, []);
+});
