@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Bay Area trains</title>
+<meta name="description" content="BART, Caltrain, SMART, Capitol Corridor, Amtrak, Muni Metro, cable cars, VTA light rail and the ferries, moving on a 3D map of the San Francisco Bay Area. Ride along, plan a trip, or run through the day.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Bay Area trains">
+<meta property="og:description" content="The trains, light rail, cable cars and ferries of the San Francisco Bay Area, moving on a 3D map.">
+<meta property="og:url" content="https://cesarruiz.com/trains/">
+<meta property="og:image" content="https://cesarruiz.com/trains/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A 3D map of San Francisco Bay with colored train lines crossing it and small trains on them">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#4698b5">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="vendor/fonts/barlow-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="vendor/fonts/barlow-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="vendor/fonts/barlow-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="lib/alerts.js">
+<link rel="modulepreload" href="lib/bundles.js">
+<link rel="modulepreload" href="lib/clock.js">
+<link rel="modulepreload" href="lib/day.js">
+<link rel="modulepreload" href="lib/engine.js">
+<link rel="modulepreload" href="lib/geo.js">
+<link rel="modulepreload" href="lib/get.js">
+<link rel="modulepreload" href="lib/live.js">
+<link rel="modulepreload" href="lib/look.js">
+<link rel="modulepreload" href="lib/planner.js">
+<link rel="modulepreload" href="lib/search.js">
+<link rel="modulepreload" href="lib/sun.js">
+<link rel="modulepreload" href="lib/time.js">
+<link rel="modulepreload" href="map/landmarks.js">
+<link rel="modulepreload" href="map/models.js">
+<link rel="modulepreload" href="map/network.js">
+<link rel="modulepreload" href="map/packs.js">
+<link rel="modulepreload" href="map/ride.js">
+<link rel="modulepreload" href="map/scene.js">
+<link rel="modulepreload" href="map/trains.js">
+<link rel="modulepreload" href="settings.js">
+<link rel="modulepreload" href="ui/about.js">
+<link rel="modulepreload" href="ui/awake.js">
+<link rel="modulepreload" href="ui/bar.js">
+<link rel="modulepreload" href="ui/card.js">
+<link rel="modulepreload" href="ui/day.js">
+<link rel="modulepreload" href="ui/dom.js">
+<link rel="modulepreload" href="ui/find.js">
+<link rel="modulepreload" href="ui/link.js">
+<link rel="modulepreload" href="ui/notices.js">
+<link rel="modulepreload" href="ui/plate.js">
+<link rel="modulepreload" href="ui/station.js">
+<link rel="modulepreload" href="ui/train.js">
+<link rel="modulepreload" href="ui/trip.js">
+<link rel="modulepreload" href="ui/words.js">
+<script src="vendor/maplibre-gl.js" defer></script>
+<script src="app.js" type="module"></script>
+</head><body>
+
+<section class="panel plate" id="plate" aria-labelledby="name">
+  <header><h1 id="name">Bay Area trains</h1><p class="out" id="out">Loading the timetables</p><button class="notice" data-do="notices" hidden></button><button class="shut" data-do="fold" aria-label="Close"></button></header>
+  <div class="find"><label class="hidden" for="find">Find a station or plan a trip</label><input id="find" type="text" enterkeyhint="search" placeholder="Find a station or plan a trip"><kbd aria-hidden="true">/</kbd></div>
+  <ul class="found" id="found" aria-label="Stations"></ul>
+  <ul class="lines" id="lines" aria-label="Railroads on the map"></ul>
+  <div class="foot"><button data-do="scenic">Take a ride</button><button data-do="about">About this map</button><button class="notice" data-do="notices" hidden></button></div>
+</section>
+
+<section class="panel card" id="card" aria-labelledby="card-name" hidden>
+  <header class="band"><button class="grip"></button><button class="back" data-do="back" hidden></button><h2 id="card-name" tabindex="-1"></h2><p></p><button class="shut" data-do="shut" aria-label="Close"></button></header>
+  <div class="top"></div><div class="main"></div><footer class="acts" hidden></footer>
+</section>
+
+<section class="panel bar" id="bar" aria-label="Riding along" hidden></section>
+
+<section class="panel day" id="day" aria-label="Time shown on the map">
+  <div class="now"><div class="num"></div><button class="on" data-pace="live">Now</button><div class="date"><button data-pace="before" aria-label="Previous day"></button><span></span><button data-pace="after" aria-label="Next day"></button></div></div>
+  <div class="ribbon" role="slider" tabindex="0" aria-label="Time of day" aria-valuemin="0" aria-valuemax="1440"><canvas></canvas><div class="ahead"></div><div class="hours" aria-hidden="true"></div><div class="mark"></div></div>
+  <div class="go" role="group" aria-label="Pace"><button class="play" data-pace="play">Play</button><button class="num" data-pace="1">1×</button><button class="num" data-pace="10">10×</button><button class="num" data-pace="60">60×</button><button class="num" data-pace="300">300×</button></div>
+  <button class="shut" data-do="fold" aria-label="Close"></button>
+</section>
+
+<nav class="panel dock" id="dock" aria-label="Map"><button data-do="search">Search</button><button data-do="lines">Lines</button><button data-do="day"><span class="num" id="dock-time"></span><small id="dock-live">Now</small></button><button class="ride" data-do="scenic" aria-label="Take a ride">Ride</button></nav>
+
+<div id="map"></div>
+<button class="panel home" id="home" data-do="home" hidden>Whole Bay</button>
+<div class="credit" id="credit"><button data-do="credits" aria-expanded="false">Credits</button><p><span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></span>, <span>Amtrak positions: <a href="https://amtraker.com" target="_blank" rel="noopener">Amtraker</a></span></p></div>
+<div class="tip" id="tip" aria-hidden="true" hidden></div>
+<p class="panel word" id="word" role="alert" hidden></p>
+<p class="hidden" id="said" role="status" aria-live="polite"></p>
+
+<dialog class="about" id="about" aria-labelledby="about-name"><div class="text"></div><button class="shut" data-do="unabout" aria-label="Close"></button></dialog>
+<noscript><p class="panel word">This map needs JavaScript.</p></noscript>
+<script>// Should one of the scripts not arrive, nobody else would say so.
+(function () {
+  function check() { var p = document.getElementById('word'); if (!window.trains) { p.textContent = 'The page did not load completely. Reload it to try again.'; p.hidden = false; } }
+  addEventListener('load', check); setTimeout(check, 40000);
+})();</script>
+</body></html>

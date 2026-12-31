@@ -1,0 +1,54 @@
+# Once a week, and once when this file arrives on main: fetch the railroads' current timetables, try each new one, and save the good ones to the site.
+# A railroad whose new file looks wrong keeps its old one, and this run is marked failed so that GitHub sends a notice. A file that has lost a
+# line or many trains waits a week, in case it was a mistake (trains/tools/doubts.json remembers it).
+# To stop it: GitHub > Actions > Weekly timetable refresh > ... > Disable workflow.
+name: Weekly timetable refresh
+on:
+  schedule:
+    - cron: '23 10 * * 1' # Mondays, 2:23 or 3:23 in the morning in California: most new timetables start on a weekend or a Monday
+  push: # the merge that brings this file: the timetables in it may be weeks old by then
+    branches: [main]
+    paths: ['.github/workflows/trains-timetables.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency: trains-timetables
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the timetables and rebuild the files
+        id: build
+        run: python3 -I trains/tools/build_timetable.py
+        continue-on-error: true
+      - name: Try each new file with the page's own code, and put the old one back where it fails
+        id: try
+        run: |
+          for f in $(git diff --name-only -- trains/data); do
+            key=$(basename "$f" .json)
+            TRAINS=$key node --test trains/test/data.test.js trains/test/fresh.test.js && continue
+            echo "::error::$key: its new timetable fails the tests, so the old one stays"
+            git checkout -- "$f"
+            echo 'refused=yes' >> "$GITHUB_OUTPUT"
+          done
+      - name: Save what changed
+        id: save
+        run: |
+          git add trains/data trains/tools
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh the train timetables'
+          git push
+          echo 'saved=yes' >> "$GITHUB_OUTPUT"
+      - name: Publish it (GitHub Pages does not notice a push made by a workflow)
+        if: steps.save.outputs.saved == 'yes'
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Report a railroad that could not be refreshed
+        if: steps.build.outcome == 'failure' || steps.try.outputs.refused == 'yes'
+        run: echo 'At least one timetable was not updated. The lines in red say which and why, and trains/README.md (Keeping it current) what to do.' && exit 1
