@@ -1,0 +1,48 @@
+/* the parts that can be switched off, each behind a word on <html>: edit, photo, flower, eggs, scroll, pen */
+
+/* he goes first: his own word crossed out, and the right one typed over it, the way typed pages were corrected. the typed word
+   takes no room in its line: it hangs over the middle of the other one. (the space between the two has no size. it is there
+   for whoever takes the words without the page: a voice that reads them out, or a copy) */
+del,ins{text-decoration:none}
+.fix{white-space:nowrap;font-size:0;line-height:0}
+.fix del{font-size:1rem;line-height:var(--line)}
+.fix ins{display:inline-block;position:relative;left:-6.02rem;bottom:.97rem;width:0;font-size:.84rem;line-height:1;text-indent:0}
+html:not(.edit) ins{display:none}
+.fix ins{visibility:hidden}.fix ins.said{visibility:visible}
+/* and if the pencil never comes (no script), his correction is simply there after a while */
+.edit:not(.ready) del{text-decoration:line-through transparent;text-decoration-thickness:.14em;animation:cut 0s 6s forwards}
+.edit:not(.ready) ins{animation:said 0s 6s forwards}
+@keyframes cut{to{text-decoration-color:var(--blue)}}
+@keyframes said{to{visibility:visible}}
+@media (scripting:none){.edit:not(.ready) del{text-decoration-color:var(--blue)}.edit .fix ins{visibility:visible}}
+
+/* what the typewriter answers, over a word that somebody cut */
+.marks b{position:absolute;z-index:1;font-size:.84rem;line-height:1;white-space:nowrap}
+
+/* the line in the margin is drawn while you scroll, with the rest of what is there */
+.scroll span::before{display:none}
+
+/* and a ring needs a little room around the word that is in it */
+.scroll .ring{margin:0 .09em}
+
+/* two of the drawings need paper to stand on, and the letter keeps it for them, wherever the lines break: the lake at the
+   end of the second paragraph, on the line with its last two words, and on a phone or a tablet the sad fan, at the right,
+   beside two lines that end a little earlier. on a laptop he has the margin */
+.lake i,.fan{display:none}
+.scroll .lake{white-space:nowrap}
+.scroll .lake i{display:inline-block;width:clamp(6.3rem,var(--measure) - 7.2rem,8.4rem);margin-left:.9rem}
+@media (max-width:999px){.scroll .fan{display:block;float:right;width:4.3rem;height:calc(2*var(--line) - .3rem);margin:0 -.35rem 0 .55rem}}   /* a hair less than two lines: the third one is free again, in every browser */
+
+/* a laptop: the photo lies in the margin beside his letter, and he laughs at what he wrote */
+@media (min-width:1000px){
+  .photo main{padding-left:max(5.2rem,50% - 23.2rem)}
+  .photo .me{position:absolute;margin:0;right:max(0px,50% - 27.5rem);top:10.9rem;width:min(16.2rem,100% - var(--measure) - 7.6rem)}
+}
+/* no script, or colours of the reader's own: no pencil either. then no room is kept for it, and the correction is there */
+@media (scripting:none){.lake i,.fan{display:none!important}}
+@media (forced-colors:active){.lake i,.fan,.marks canvas,main::after,span::before{display:none!important}.edit del{text-decoration:line-through!important;text-decoration-thickness:.1em!important}}
+/* a phone that shows everything twice as large has no room to spare */
+@media (max-width:239px){.lake i,.fan{display:none!important}}
+
+/* on real paper his correction is there too, the way a typewriter does it */
+@media print{.lake i,.fan{display:none!important}.edit del{text-decoration:line-through;text-decoration-color:currentColor;text-decoration-thickness:.07em}.edit .fix ins{visibility:visible}}

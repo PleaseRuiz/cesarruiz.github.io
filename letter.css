@@ -1,0 +1,89 @@
+/* a manuscript: one face, one size, open lines, a deep margin, the name in the corner, a new paragraph by its indent.
+   everything is measured in the size of the type (1rem). the lines break by themselves. */
+
+@font-face{font-family:"Besley";src:url(besley.woff2) format("woff2");font-display:block}
+*{margin:0;padding:0;font:inherit;color:inherit}
+html{
+  --line:1.85rem;--measure:16.9rem;--indent:1.7rem;--side:2.1rem;--sheet:128px;
+  --tried:max(8.4rem,100% - 10.3rem);--beside:-1.6rem;
+  --foot:calc((var(--line) - 1.675rem)/2 + 1.25rem);          /* from the top of a line down to where its letters stand */
+  --paper:#f6f5f1;--ink:#111;--blue:#2a55ad;
+  background:var(--paper) url(paper.png) 0 0/var(--sheet);color-scheme:only light;
+  font-size:clamp(17px,5vw,24px);-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{position:relative;color:var(--ink);touch-action:pan-y pinch-zoom;font:400 1rem/var(--line) "Besley",Rockwell,Georgia,serif;font-kerning:normal;font-variant-ligatures:no-common-ligatures}      /* a typewriter joins no letters: nfl is three of them */
+main{position:relative;overflow:hidden;overflow:clip;padding:2.15rem 0 4.6rem var(--side)}
+
+h1{line-height:1.4rem;margin-bottom:1.75rem}
+p{position:relative;max-width:var(--measure);text-indent:var(--indent);overflow-wrap:break-word}
+.me{display:block;width:calc(100% + var(--side));height:auto;margin:1.3rem 0 1.25rem calc(-1*var(--side));position:relative;z-index:3}
+.ps{text-indent:0;margin:calc(2*var(--line)) 0 calc(2*var(--line) - .25rem)}          /* a typewriter goes down by whole lines */
+nav{display:flex;flex-wrap:wrap;gap:0 1.75rem;max-width:var(--measure)}
+nav a{padding:.25rem 0;min-width:0;overflow-wrap:anywhere;text-decoration-line:underline}
+.write{flex:none;max-width:100%;margin-right:100%}                                          /* a line of its own, and the paper beside it stays paper */
+a{text-decoration-thickness:.05em;text-underline-offset:.33em}
+a:focus-visible{outline:.11em solid var(--blue);outline-offset:.22em}
+
+/* somebody warmed the pencil up at the edge of the paper, beside the name, and further down drew one line in the margin,
+   along a sentence */
+main::after,span::before{content:"";position:absolute;z-index:-1;background:0 0/100% 100% no-repeat}
+main::after{left:var(--tried);top:.45rem;width:11.7rem;height:3.1rem;background-image:url(scribble.webp)}
+span::before{left:var(--beside);top:var(--level,auto);margin-top:calc(var(--foot) - 1rem);width:.8rem;height:var(--high,calc(var(--line) + 1.35rem));background-image:url(margin.webp)}
+
+/* the pencil: wax lies on the paper and under the type, a thin film of it over the type, all of it under the photo */
+.marks{position:absolute;inset:0;overflow:hidden;pointer-events:none;-webkit-user-select:none;user-select:none}
+.marks canvas{position:absolute}
+.marks .over{z-index:2}
+.marks i{position:absolute;z-index:1;background:var(--ink);border-radius:50%}
+.close body{touch-action:auto}
+.drawing{-webkit-user-select:none;user-select:none}
+@media (hover:hover) and (pointer:fine){
+  .white,.drawing{cursor:url(point.png) 2 2,default;cursor:-webkit-image-set(url(point.png) 1x,url(point-2x.png) 2x) 2 2,default;cursor:image-set(url(point.png) 1x,url(point-2x.png) 2x) 2 2,default}
+  .type{cursor:text}
+  a{cursor:pointer}
+  a:hover{text-decoration-thickness:.11em}
+  .me{cursor:default}
+}
+
+/* a tablet, or a narrow window: one column in the middle, and the photo is as wide as his lines */
+@media (min-width:481px){
+  html{font-size:23px;--measure:26.25rem;--indent:2rem;--sheet:192px}
+  main{--in:max(var(--side),50% - var(--measure)/2);padding-left:var(--in);padding-right:var(--in)}
+  .me{width:100%;margin:1.3rem auto 1.25rem}
+}
+@media (min-width:481px) and (max-height:639px){.me{width:min(100% - 2*var(--indent),78vh)}}          /* a low window: small enough to see all of it, and still in the middle */
+@media (min-width:481px) and (max-height:480px){html{font-size:clamp(17px,3vw,23px)}}                 /* a phone on its side */
+
+/* a laptop: one sheet in the middle of the window, large loose lines and a real margin on both sides, for the pencil. (the
+   photo stands in the text here, as on a phone. next.css puts it into the margin) */
+@media (min-width:1000px){
+  html{font-size:clamp(19px,1.944vw,max(36px,1.41vw));--line:2rem;--tried:max(50% + var(--measure)/2 + 1.4rem,100% - 10.3rem);--beside:-1.75rem}
+  main{padding:1.9rem 0 5rem calc(50% - var(--measure)/2)}
+  main::after{top:.95rem}
+  h1{margin-bottom:2.1rem}
+  .me{width:min(16.4rem,78vh);margin:1.6rem 0 1.5rem}
+  nav{gap:0 2.2rem}
+  nav a{padding:0}
+  .ps{margin-bottom:calc(2*var(--line))}
+}
+@media (min-width:1000px) and (min-aspect-ratio:19/10){        /* a low window: the same page, a little closer */
+  html{font-size:clamp(19px,1.86vw,max(36px,1.41vw))}
+  main{padding-top:1.25rem}
+  main::after{top:.3rem}
+  h1{margin-bottom:1.2rem}
+}
+@media (max-width:339px){html{--side:1.6rem;--measure:min(16.5rem,100vw - 2.4rem)}nav{gap:0 1em}}      /* a very small phone, or one set to show everything larger */
+
+/* somebody who has asked for strong contrast gets the words on the plain ground they chose */
+@media (forced-colors:active){html{background-image:none}}
+
+/* on real paper: one inch all around, really double spaced, clean, for a real pencil */
+@media print{
+  @page{margin:1in}
+  html{font-size:12pt;--line:1.92rem;--measure:none;--indent:.5in;background:none}
+  main{padding:0}
+  .marks,main::after,span::before{display:none}
+  h1{margin-bottom:2.4rem}
+  .me{float:right;width:10.4rem;margin:.6rem 0 1rem 1.6rem}
+  .ps{margin:1.92rem 0 1.3rem;break-inside:avoid}
+  nav{clear:both;break-before:avoid}
+}

@@ -1,248 +1,78 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" class="edit photo flower eggs scroll pen">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cesar Ruiz</title>
-    <meta name="description" content="writer, former tech policy person, cal football fan. oakland, ca.">
-    <meta property="og:title" content="cesar ruiz">
-    <meta property="og:description" content="writer, former tech policy person, cal football fan. oakland, ca.">
-    <meta property="og:type" content="website">
-    <meta property="og:url" content="https://cesarruiz.com">
-    <meta property="og:image" content="https://cesarruiz.com/photo.jpg">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500&display=swap" rel="stylesheet">
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            background-color: #FAF8F5;
-            font-family: Georgia, 'Times New Roman', serif;
-            color: #4a4a4a;
-            font-weight: 400;
-            line-height: 1.9;
-            padding: 100px 40px;
-        }
-
-        .container {
-            max-width: 600px;
-            margin: 0 auto;
-        }
-
-        /* instax-inspired photo frame */
-        .photo-frame {
-            display: block;
-            width: fit-content;
-            margin: 0 auto 48px;
-            padding: 10px 10px 40px 10px;
-            background: linear-gradient(180deg, #fffefa 0%, #faf8f3 100%);
-            border-radius: 6px;
-            box-shadow:
-                0 1px 3px rgba(0, 0, 0, 0.06),
-                0 4px 12px rgba(0, 0, 0, 0.08),
-                0 12px 28px rgba(139, 119, 101, 0.12);
-            transform: rotate(-1.5deg);
-            transition: transform 0.3s ease;
-        }
-
-        .photo-frame:hover {
-            transform: rotate(0.5deg);
-        }
-
-        .photo {
-            width: 200px;
-            height: 240px;
-            border-radius: 3px;
-            object-fit: cover;
-            display: block;
-        }
-
-        h1 {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Helvetica', 'Arial', sans-serif;
-            font-size: 48px;
-            font-weight: 600;
-            margin-bottom: 56px;
-            letter-spacing: -0.8px;
-            color: #2c2c2c;
-            text-align: center;
-        }
-
-        .bio {
-            font-size: 19px;
-            text-align: left;
-        }
-
-        .bio p {
-            margin-bottom: 36px;
-        }
-
-        .bio p:first-child {
-            font-size: 22px;
-            margin-bottom: 40px;
-        }
-
-        .bio p:last-child {
-            margin-bottom: 0;
-        }
-
-        /* handwritten p.s. note */
-        .ps-note {
-            font-family: 'Caveat', cursive;
-            font-size: 24px;
-            line-height: 1.5;
-            color: #6a6a6a;
-            margin-top: 44px;
-        }
-
-        .ps-note::before {
-            content: 'p.s. ';
-            color: #a55d35;
-            font-weight: 600;
-        }
-
-        .links {
-            margin-top: 60px;
-            display: flex;
-            gap: 32px;
-            flex-wrap: wrap;
-            justify-content: center;
-        }
-
-        .links a {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Helvetica', 'Arial', sans-serif;
-            color: #2c2c2c;
-            text-decoration: none;
-            font-size: 18px;
-            border-bottom: 1.5px solid #d4c4b0;
-            padding-bottom: 2px;
-            transition: all 0.2s ease;
-            display: inline-block;
-        }
-
-        .links a:hover,
-        .links a:focus {
-            color: #a55d35;
-            border-bottom-color: #a55d35;
-            transform: translateY(-2px);
-            outline: none;
-        }
-
-        @media (max-width: 640px) {
-            body {
-                padding: 60px 28px;
-            }
-
-            .photo-frame {
-                padding: 8px 8px 32px 8px;
-                margin-bottom: 40px;
-                transform: rotate(-1deg);
-            }
-
-            .photo {
-                width: 170px;
-                height: 204px;
-            }
-
-            h1 {
-                font-size: 38px;
-                margin-bottom: 44px;
-                letter-spacing: -0.6px;
-            }
-
-            .bio {
-                font-size: 18px;
-            }
-
-            .bio p {
-                margin-bottom: 32px;
-            }
-
-            .bio p:first-child {
-                font-size: 20px;
-                margin-bottom: 36px;
-            }
-
-            .ps-note {
-                font-size: 22px;
-                margin-top: 36px;
-            }
-
-            .links {
-                margin-top: 48px;
-                gap: 28px;
-            }
-
-            .links a {
-                font-size: 17px;
-            }
-        }
-
-        @media (max-width: 400px) {
-            .links {
-                flex-direction: column;
-                align-items: center;
-                gap: 20px;
-            }
-        }
-
-        @media (max-width: 360px) {
-            body {
-                padding: 48px 20px;
-            }
-
-            .photo {
-                width: 150px;
-                height: 180px;
-            }
-
-            .photo-frame {
-                padding: 6px 6px 28px 6px;
-            }
-
-            h1 {
-                font-size: 32px;
-            }
-
-            .bio {
-                font-size: 17px;
-            }
-
-            .bio p:first-child {
-                font-size: 18px;
-            }
-        }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="only light">
+<meta name="theme-color" content="#f6f5f1">
+<title>Cesar Ruiz</title>
+<meta property="og:title" content="cesar ruiz">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://cesarruiz.com">
+<meta property="og:image" content="https://cesarruiz.com/card.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="the top of the letter: “presumptive” is crossed out in blue pencil and “presumptuous” typed above it. beside it cesar, laughing">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="besley.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="letter.css">
+<link rel="stylesheet" href="next.css">
+<script>/* what is on stands in <html class="...">, up there. to see the page with only some of it, or with none: index.html#edit,photo or index.html#none */
+if(/^#(none|((edit|photo|flower|eggs|scroll|pen)(,|$))+)$/.test(location.hash))document.documentElement.className=location.hash.slice(1).replace(/,/g," ")</script>
+<script src="pencil.js" defer></script>
 </head>
 <body>
-    <div class="container">
-        <div class="photo-frame">
-            <img src="photo.jpg" alt="Cesar Ruiz" class="photo">
-        </div>
+<main>
 
-        <h1>cesar ruiz</h1>
+<h1>cesar ruiz</h1>
 
-        <div class="bio">
-            <p>hi, if you're here i'm guessing you are probably looking for some more info about me (not to be presumptive, but you kind of are on cesarruiz.com)</p>
+<!-- this is a note to you. nobody sees it on the page. it ends far below, with two dashes and a >, and they have to stay.
 
-            <p>i am allergic to professional credential dropping and resume bullet gloating so if you're looking for that, the closest thing you'll find is on the linkedin button below</p>
+     before you change anything, keep a copy of this file. if the page looks wrong afterwards, go back to the copy. to see
+     what you did, save it and open it in a browser.
 
-            <p>i grew up in a small town in northern california next to a lake, and now live by another one in oakland. i've been a one-time (for now???) political organizer, a former (hopefully forever) tech policy person whose job was to fix what the company kept breaking (election misinfo, pandemic conspiracies, teen mental health) while leadership told congress it wasn't really their fault, and am a perennially disappointed cal football fan (which is its own form of character building). i walk a lot, write even more, and most sundays can be found carrying home a bundle of trader joe's flowers that i'll proceed to badly arrange in my kitchen</p>
+     your words. every paragraph begins with a <p> (the p.s. with <p class="ps">) and ends with a </p>. in between, change,
+     add or cut whatever you like: the lines break by themselves, and the drawings go along with their words. for a new
+     paragraph copy the short one that begins with "if you’re EXTRA confused", from its <p> to its </p>, put it on a line of
+     its own between two others, and write over it.
 
-            <p>if you're EXTRA confused because you're looking for (or are) the nfl football player, have your people call my people</p>
-        </div>
+     the marks. whatever stands between a < and the next > is one. most come in pairs, and the second one has a / in it: move
+     both or none. if you cut a sentence with a pair in it, cut the pair too, and its drawing goes with it.
+       <b class="fix"><del> </del> <ins> </ins></b>
+                                      the word that is crossed out when the page opens, and the one that is typed over it. all
+                                      of this belongs together, there can be only one of them, and on a phone it has to fit
+                                      on one line
+       <b class="lake"> <i></i></b>   the lake is drawn after these words. new ones go before the <i></i>
+       <i class="fan"></i>            the place of the sad fan, on a phone. it stands right before the ring: move them together
+       <b class="ring"> </b>          the word with the ring around it
+       <span> </span>                 the sentence that the line in the margin runs along, on a laptop
+     the flowers have no mark. they are drawn beside the last "flowers" in the letter.
 
-        <div class="ps-note">if you got my query letter and this is how you ended up here—i'm deeply grateful you're taking the time to learn more about me!</div>
+     your address stands in the last lines of this file, twice, in rows of numbers: people see it as always, but most programs
+     that collect addresses go past it. for another one write over all of it, from <a class="write" to the first </a>, like
+     this: <a class="write">the new address</a>. it becomes a link by itself.
 
-        <div class="links">
-            <a href="https://instagram.com/pleaseruiz" target="_blank" rel="noopener noreferrer">instagram</a>
-            <a href="https://bsky.app/profile/cesarruiz.com" target="_blank" rel="noopener noreferrer">bluesky</a>
-            <a href="https://linkedin.com/in/cesruiz" target="_blank" rel="noopener noreferrer">linkedin</a>
-        </div>
-    </div>
+     your photo is two files, photo-1320.jpg and photo-800.jpg: the same picture, 1320 and 800 wide. for another one replace
+     both, under the same names, and change the words after alt= in the line that begins with <img. they say what is in the
+     picture, for people who can’t see it.
+
+     card.jpg, the picture that comes with a shared link, doesn’t change by itself. it shows this photo and "presumptive". -->
+
+<p>hi, if you’re here i’m guessing you are probably looking for some more info about me (not to be <b class="fix"><del>presumptive</del> <ins>presumptuous</ins></b>, but you kind of are on cesarruiz.com)</p>
+
+<p>i am allergic to professional credential dropping and resume bullet gloating so if you’re looking for that, the closest thing you’ll find is on the linkedin <b class="lake">button below<i></i></b></p>
+
+<p>i grew up in a small town in northern california next to a lake, and now live by another one in oakland. i’ve been a one-time (for now???) political organizer, a tech policy person who worries for a living (election misinfo, pandemic conspiracies, youth safety), and am a perennially disappointed<i class="fan"></i> <b class="ring">cal</b> football fan (which is its own form of character building). <span>i walk a lot, write even more, and most sundays can be found carrying home a bundle of trader joe’s flowers that i’ll proceed to badly arrange in my kitchen</span></p>
+
+<img class="me" src="photo-1320.jpg" srcset="photo-800.jpg 800w,photo-1320.jpg 1320w" sizes="(min-width:1000px) 34vw,(min-width:481px) 604px,100vw" width="2690" height="3157" alt="cesar laughing, looking off to one side, between a dark brown door and an iron gate">
+
+<p>if you’re EXTRA confused because you’re looking for (or are) the nfl football player, have your people call my people</p>
+
+<p class="ps">p.s. if you got my query letter and this is how you ended up here—i’m deeply grateful you’re taking the time to learn more about me!</p>
+
+<nav aria-label="elsewhere"><a class="write" href="&#109;&#97;&#105;&#108;&#116;&#111;&#58;&#99;&#101;&#115;&#97;&#114;&#114;&#117;&#105;&#122;&#64;&#98;&#101;&#114;&#107;&#101;&#108;&#101;&#121;&#46;&#101;&#100;&#117;">&#99;&#101;&#115;&#97;&#114;&#114;&#117;&#105;&#122;&#64;&#98;&#101;&#114;&#107;&#101;&#108;&#101;&#121;&#46;&#101;&#100;&#117;</a> <a href="https://instagram.com/pleaseruiz">instagram</a> <a href="https://x.com/PleaseRuiz">twitter</a> <a href="https://linkedin.com/in/cesruiz">linkedin</a></nav>
+
+</main>
 </body>
 </html>
